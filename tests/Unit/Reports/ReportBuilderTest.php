@@ -427,4 +427,48 @@ class ReportBuilderTest extends TestCase
         $this->assertEquals(['Ana Torres', 'Zoe Ramírez'], collect($report['sections'][0]['rows'])->pluck(0)->all());
         $this->assertEquals(['Ana Torres', 'Zoe Ramírez'], collect($report['sections'][2]['rows'])->pluck(0)->all());
     }
+
+    /**
+     * Ajuste tras la revisión de la directora (punto 1): con el filtro de
+     * actividad, "Resumen por docente" debe usar el mismo universo que el
+     * consolidado y el panel (2 obligatorios / 50 %), no todos los
+     * entregables del docente en el periodo (3 / 33,3 %).
+     */
+    public function test_consolidated_teacher_summary_respects_the_activity_filter(): void
+    {
+        $period = AcademicPeriod::factory()->create();
+        $activityA = Activity::factory()->create();
+        $activityB = Activity::factory()->create();
+        $programUnit = ProgramUnit::factory()->create();
+        $teacher = User::factory()->create();
+
+        foreach ([$activityA, $activityB] as $activity) {
+            TeacherAssignment::factory()->create([
+                'user_id' => $teacher->id,
+                'academic_period_id' => $period->id,
+                'activity_id' => $activity->id,
+                'program_unit_id' => $programUnit->id,
+            ]);
+        }
+
+        $approved = Deliverable::factory()->create(['academic_period_id' => $period->id, 'activity_id' => $activityA->id, 'is_mandatory' => true]);
+        $submitted = Deliverable::factory()->create(['academic_period_id' => $period->id, 'activity_id' => $activityA->id, 'is_mandatory' => true]);
+        $other = Deliverable::factory()->create(['academic_period_id' => $period->id, 'activity_id' => $activityB->id, 'is_mandatory' => true]);
+
+        foreach ([$approved, $submitted, $other] as $deliverable) {
+            $deliverable->recipients()->attach($teacher->id);
+        }
+
+        Evidence::factory()->create(['user_id' => $teacher->id, 'deliverable_id' => $approved->id, 'status' => EvidenceStatus::Approved]);
+        Evidence::factory()->create(['user_id' => $teacher->id, 'deliverable_id' => $submitted->id, 'status' => EvidenceStatus::Submitted]);
+        Evidence::factory()->create(['user_id' => $teacher->id, 'deliverable_id' => $other->id, 'status' => EvidenceStatus::Pending]);
+
+        $filtered = ReportBuilder::consolidated($period, activity: $activityA);
+        $summary = collect($filtered['sections'])->firstWhere('title', 'Resumen por docente');
+        $this->assertSame([$teacher->name, 1, 2, '50%'], $summary['rows'][0]);
+
+        $unfiltered = ReportBuilder::consolidated($period);
+        $summary = collect($unfiltered['sections'])->firstWhere('title', 'Resumen por docente');
+        $this->assertSame(3, $summary['rows'][0][2]);
+    }
 }

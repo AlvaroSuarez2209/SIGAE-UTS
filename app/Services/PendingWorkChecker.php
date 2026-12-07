@@ -33,6 +33,6 @@ class PendingWorkChecker
     {
         return Evidence::where('evidences.status', EvidenceStatus::Submitted)
             ->reviewableBy($user, onlyViaLeaderRole: true)
-            ->count();
+            ->count('evidences.id'); // evidencias únicas: el scope hace joins que duplican filas
     }
 }

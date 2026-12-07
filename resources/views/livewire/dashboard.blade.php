@@ -55,7 +55,7 @@
                         :label="$status->label()"
                         :color="$status->color()"
                         :icon="$status->icon()"
-                        :url="route('my-deliverables.index', ['status' => $status->value])"
+                        :url="route('my-deliverables.index', ['periodFilter' => $periodFilter, 'status' => $status->value])"
                     />
                 @endforeach
             </div>
@@ -78,7 +78,7 @@
                     'label' => $status->label(),
                     'value' => $teacherPanel['counts'][$status->value],
                     'color' => $statusToneColors[$status->color()],
-                    'url' => route('my-deliverables.index', ['status' => $status->value]),
+                    'url' => route('my-deliverables.index', ['periodFilter' => $periodFilter, 'status' => $status->value]),
                 ])->all();
             @endphp
 
@@ -138,7 +138,7 @@
                 <x-kpi-card :value="$leaderPanel['pendingReviewCount']" label="Pendientes de revisión" color="warning" icon="clock" />
                 <x-kpi-card
                     :value="$leaderPanel['averageCompliance'] !== null ? $leaderPanel['averageCompliance'].'%' : '—'"
-                    label="% cumplimiento promedio"
+                    label="% de obligatorios aprobados"
                     :color="$leaderPanel['averageCompliance'] !== null ? 'success' : 'neutral'"
                     icon="check-circle"
                 />

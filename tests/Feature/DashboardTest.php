@@ -762,7 +762,7 @@ class DashboardTest extends TestCase
         Evidence::factory()->create(['user_id' => $teacher->id, 'deliverable_id' => $deliverable->id, 'status' => EvidenceStatus::Approved]);
 
         Livewire::actingAs($teacher)->test(Dashboard::class)
-            ->assertSee(route('my-deliverables.index', ['status' => EvidenceStatus::Approved->value]));
+            ->assertSee(route('my-deliverables.index', ['periodFilter' => $period->id, 'status' => EvidenceStatus::Approved->value]));
     }
 
     /**
@@ -1281,5 +1281,47 @@ class DashboardTest extends TestCase
         $multiRole->roles()->attach(Role::where('name', RoleName::Leader->value)->first());
         $html = Livewire::actingAs($multiRole)->test(Dashboard::class)->html();
         $this->assertStringNotContainsString('Roles:', $html);
+    }
+
+    /**
+     * Ajuste tras la revisión de la directora (punto 2): una evidencia que
+     * coincide con más de un liderazgo vigente del mismo líder (uno general
+     * del programa y otro de la actividad) se cuenta una sola vez.
+     */
+    public function test_leader_pending_review_count_counts_each_evidence_once_with_overlapping_leaderships(): void
+    {
+        $leader = $this->userWithRole(RoleName::Leader);
+        $period = AcademicPeriod::factory()->create(['status' => AcademicPeriodStatus::Active]);
+        $programUnit = ProgramUnit::factory()->create();
+        $activity = Activity::factory()->create();
+
+        foreach ([null, $activity->id] as $leadershipActivityId) {
+            Leadership::factory()->create([
+                'user_id' => $leader->id,
+                'academic_period_id' => $period->id,
+                'program_unit_id' => $programUnit->id,
+                'activity_id' => $leadershipActivityId,
+                'starts_at' => now()->subMonth(),
+                'ends_at' => null,
+            ]);
+        }
+
+        $deliverable = Deliverable::factory()->create(['academic_period_id' => $period->id, 'activity_id' => $activity->id]);
+
+        foreach (range(1, 2) as $_) {
+            $teacher = $this->userWithRole(RoleName::Teacher);
+            TeacherAssignment::factory()->create([
+                'user_id' => $teacher->id,
+                'academic_period_id' => $period->id,
+                'activity_id' => $activity->id,
+                'program_unit_id' => $programUnit->id,
+            ]);
+            Evidence::factory()->create(['user_id' => $teacher->id, 'deliverable_id' => $deliverable->id, 'status' => EvidenceStatus::Submitted]);
+        }
+
+        Livewire::actingAs($leader)->test(Dashboard::class)
+            ->assertViewHas('leaderPanel', fn ($panel) => $panel['pendingReviewCount'] === 2);
+
+        $this->assertSame(2, \App\Services\PendingWorkChecker::pendingReviewCountAsLeader($leader));
     }
 }

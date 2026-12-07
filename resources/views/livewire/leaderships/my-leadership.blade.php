@@ -10,6 +10,7 @@
             <thead>
                 <tr>
                     <th class="table-header-cell">Periodo</th>
+                    <th class="table-header-cell">Programa</th>
                     <th class="table-header-cell">Componente</th>
                     <th class="table-header-cell">Actividad</th>
                     <th class="table-header-cell">Inicio</th>
@@ -22,6 +23,11 @@
                     <tr wire:key="my-leadership-{{ $leadership->id }}" class="table-row">
                         <td class="table-cell text-text-secondary">{{ $leadership->academicPeriod->name }}</td>
                         <td class="table-cell text-text-secondary">{{ $leadership->programUnit->name }}</td>
+                        {{-- El liderazgo se asigna a un programa y, opcionalmente, a una
+                             actividad; el componente solo existe cuando hay actividad.
+                             Antes esta columna rotulaba "Componente" al programa y no
+                             coincidía con el componente del detalle de la evidencia. --}}
+                        <td class="table-cell text-text-secondary">{{ $leadership->activity?->component?->name ?? '—' }}</td>
                         <td class="table-cell text-text-secondary">
                             @if ($leadership->activity)
                                 {{ $leadership->activity->name }}
@@ -41,7 +47,7 @@
                     </tr>
                 @empty
                     <tr>
-                        <td colspan="6">
+                        <td colspan="7">
                             <x-empty-state icon="shield-check" title="No tienes ningún ámbito asignado" description="Coordinación todavía no te ha asignado como líder de ninguna actividad o programa." />
                         </td>
                     </tr>

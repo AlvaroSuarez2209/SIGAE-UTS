@@ -2149,4 +2149,40 @@ class EvidenceWorkspaceTest extends TestCase
             ->call('markExempt')
             ->assertHasErrors('exemptionJustification');
     }
+
+    /**
+     * Segunda revisión de la directora, punto 4: una evidencia devuelta
+     * muestra quién la devolvió, cuándo y por qué, sin tener que abrir el
+     * historial de versiones.
+     */
+    public function test_a_returned_evidence_shows_who_returned_it_when_and_why(): void
+    {
+        [$evidence, $teacher, $leader] = $this->evidenceWithAReturnedPreviousVersion();
+
+        // El helper ya reabrió el borrador (saveDraft); aquí se consulta la
+        // evidencia en el estado en que la dejó la devolución.
+        $evidence->update(['status' => EvidenceStatus::NeedsAdjustment]);
+
+        Livewire::actingAs($teacher)
+            ->test(EvidenceWorkspace::class, ['evidence' => $evidence->fresh()])
+            ->assertSee('Motivo de la devolución')
+            ->assertSee('Devuelta por '.$leader->name)
+            ->assertSee('Ajusta el documento.');
+    }
+
+    public function test_a_needs_adjustment_evidence_without_a_review_record_says_so_instead_of_staying_silent(): void
+    {
+        $teacher = $this->userWithRole(RoleName::Teacher);
+        $deliverable = Deliverable::factory()->create();
+        $evidence = Evidence::factory()->create([
+            'deliverable_id' => $deliverable->id,
+            'user_id' => $teacher->id,
+            'status' => EvidenceStatus::NeedsAdjustment,
+        ]);
+
+        Livewire::actingAs($teacher)
+            ->test(EvidenceWorkspace::class, ['evidence' => $evidence])
+            ->assertSee('Motivo de la devolución')
+            ->assertSee('No hay un registro de revisión asociado a esta devolución');
+    }
 }

@@ -230,7 +230,11 @@ class Dashboard extends Component
         $pendingReviewCount = Evidence::where('evidences.status', EvidenceStatus::Submitted)
             ->whereHas('deliverable', fn ($q) => $q->where('academic_period_id', $this->periodFilter))
             ->reviewableBy($user, onlyViaLeaderRole: true)
-            ->count();
+            // count('evidences.id') con el distinct del scope: los joins a
+            // leaderships multiplican filas cuando una evidencia coincide con
+            // más de un liderazgo vigente; contar filas (count(*)) inflaba el
+            // KPI (4 frente a 2 evidencias reales en la bandeja).
+            ->count('evidences.id');
 
         // Prioridad 6: KPIs y gráfico de cumplimiento por actividad, ambos
         // calculados en PHP sobre $rows (ya construido arriba) — ninguna

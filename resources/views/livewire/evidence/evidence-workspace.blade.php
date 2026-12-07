@@ -100,6 +100,36 @@
         {{ $this->statusMessage() }}
     </div>
 
+    {{--
+        Segunda revisión de la directora, punto 4: una evidencia en
+        "Requiere ajustes" debe decir qué corregir, quién lo pidió y
+        cuándo, sin depender de que el historial de versiones tenga una
+        versión enviada. $evidence->reviews ya viene ordenado del más
+        reciente al más antiguo (latest('decided_at')).
+    --}}
+    @if ($evidence->status === \App\Enums\EvidenceStatus::NeedsAdjustment)
+        @php
+            $returnReview = $evidence->reviews->firstWhere('decision', \App\Enums\ReviewDecision::Returned);
+        @endphp
+        <div class="card mb-6 p-5">
+            <h2 class="form-section-title mb-2">Motivo de la devolución</h2>
+            @if ($returnReview)
+                <p class="mb-2 text-sm text-text-secondary">
+                    Devuelta por {{ $returnReview->reviewer->name }} · {{ $returnReview->decided_at->toReadable() }}
+                </p>
+                @forelse ($returnReview->observations as $observation)
+                    <p class="text-base text-text-primary">{{ $observation->body }}</p>
+                @empty
+                    <p class="text-base text-text-secondary">El revisor no escribió observaciones.</p>
+                @endforelse
+            @else
+                <p class="text-base text-text-secondary">
+                    No hay un registro de revisión asociado a esta devolución. Consulta con tu líder qué debes corregir.
+                </p>
+            @endif
+        </div>
+    @endif
+
     <x-flash-message />
 
     <div class="grid grid-cols-1 gap-6 lg:grid-cols-3 lg:items-start">

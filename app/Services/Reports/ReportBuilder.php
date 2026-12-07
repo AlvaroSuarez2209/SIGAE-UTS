@@ -356,8 +356,13 @@ class ReportBuilder
         $teacherRows = $evidences->pluck('user')->unique('id')
             ->sortByAccentInsensitive(fn (User $teacher) => $teacher->name)
             ->values()
-            ->map(function (User $teacher) use ($period, $evidencesByUser) {
+            ->map(function (User $teacher) use ($period, $evidencesByUser, $activity) {
+            // El filtro de actividad acota también el universo de
+            // obligaciones: si no, el resumen cuenta entregables de otras
+            // actividades y contradice el consolidado y el panel (p. ej.
+            // 3 obligatorios / 33,3 % frente a 2 / 50 %).
             $deliverables = Deliverable::where('academic_period_id', $period->id)
+                ->when($activity, fn ($q) => $q->where('activity_id', $activity->id))
                 ->where('status', DeliverableStatus::Published)
                 ->whereHas('recipients', fn ($q) => $q->where('user_id', $teacher->id))
                 ->get();
