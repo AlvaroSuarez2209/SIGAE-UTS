@@ -97,6 +97,30 @@ class DeliverableTemplateTest extends TestCase
     }
 
     /**
+     * Segunda revisión de la directora, punto 5 (fase B): mismo patrón que
+     * is_mandatory — valor por defecto que se copia al entregable al
+     * elegir la plantilla.
+     */
+    public function test_coordination_can_mark_a_template_as_intersemester(): void
+    {
+        $coordination = $this->userWithRole(RoleName::Coordination);
+
+        Livewire::actingAs($coordination)
+            ->test(TemplateForm::class)
+            ->set('name', 'Informe del intersemestral')
+            ->set('periodicity_type', 'by_term')
+            ->set('allowed_evidence_types', [EvidenceType::File->value])
+            ->set('is_intersemester', true)
+            ->call('save')
+            ->assertHasNoErrors();
+
+        $this->assertDatabaseHas('deliverable_templates', [
+            'name' => 'Informe del intersemestral',
+            'is_intersemester' => true,
+        ]);
+    }
+
+    /**
      * Bloque de ajustes de interfaz, punto 7: el botón "Guardar" no tenía
      * ningún estado de carga — mismo patrón ya usado en
      * Login/InstitutionSettingsForm/TeacherImportWizard.

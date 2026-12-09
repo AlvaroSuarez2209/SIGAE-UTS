@@ -97,6 +97,38 @@ class SyncDeliverableRecipientsTest extends TestCase
         $this->assertEquals('specific', $deliverable->fresh()->recipient_mode);
     }
 
+    /**
+     * Segunda revisión de la directora, punto 5 (fase B): un docente 4M
+     * fuera de fechas nunca cuenta como "faltante" — no se propone
+     * agregarlo de vuelta, igual que TeacherAssignmentObserver tampoco lo
+     * habría sumado.
+     */
+    public function test_a_four_month_teacher_outside_their_employment_dates_is_never_reported_as_missing(): void
+    {
+        $period = AcademicPeriod::factory()->create(['status' => AcademicPeriodStatus::Active]);
+        $activity = Activity::factory()->create();
+        $deliverable = Deliverable::factory()->create([
+            'academic_period_id' => $period->id,
+            'activity_id' => $activity->id,
+            'recipient_mode' => 'specific',
+            'opens_at' => '2026-08-01',
+            'due_at' => '2026-08-15',
+        ]);
+        $assignment = TeacherAssignment::factory()->create([
+            'academic_period_id' => $period->id,
+            'activity_id' => $activity->id,
+        ]);
+        $assignment->user->update([
+            'employment_type' => 'tiempo_completo_4m',
+            'employment_starts_at' => '2026-02-01',
+            'employment_ends_at' => '2026-05-31',
+        ]);
+
+        $this->artisan('deliverables:sync-recipients --apply')->assertExitCode(0);
+
+        $this->assertFalse($deliverable->recipients()->whereKey($assignment->user_id)->exists());
+    }
+
     public function test_a_closed_period_is_never_touched_even_with_apply(): void
     {
         $period = AcademicPeriod::factory()->create(['status' => AcademicPeriodStatus::Closed]);

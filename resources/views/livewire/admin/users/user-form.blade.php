@@ -95,7 +95,7 @@
                         <option value="{{ $code }}">{{ $label }}</option>
                     @endforeach
                 </select>
-                <p class="field-help">1M = 1 mes, 4M = 4 meses.</p>
+                <p class="field-help">11M = 11 meses (febrero a diciembre), 4M = 4 meses por semestre.</p>
                 @error('employment_type') <p class="field-error">{{ $message }}</p> @enderror
                 @if ($employment_type === '')
                     <p class="field-help flex items-center gap-1.5 text-status-warning">
@@ -104,6 +104,30 @@
                     </p>
                 @endif
             </div>
+
+            <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div>
+                    <label class="field-label">
+                        Fecha inicio vinculación
+                        @if ($this->employmentTypeRequiresDates()) <span class="text-status-error">*</span> @else <span class="font-normal text-text-secondary">(opcional)</span> @endif
+                    </label>
+                    <input type="date" wire:model="employment_starts_at" class="field-input">
+                    @error('employment_starts_at') <p class="field-error">{{ $message }}</p> @enderror
+                </div>
+                <div>
+                    <label class="field-label">
+                        Fecha fin vinculación
+                        @if ($this->employmentTypeRequiresDates()) <span class="text-status-error">*</span> @else <span class="font-normal text-text-secondary">(opcional)</span> @endif
+                    </label>
+                    <input type="date" wire:model="employment_ends_at" class="field-input">
+                    @error('employment_ends_at') <p class="field-error">{{ $message }}</p> @enderror
+                </div>
+            </div>
+            @if ($this->employmentTypeRequiresDates())
+                <p class="field-help">
+                    Las fechas son obligatorias para vinculaciones de 4 meses: determinan qué entregables puede recibir este docente (ver distribución).
+                </p>
+            @endif
         @endif
 
         <div class="flex items-center gap-2">

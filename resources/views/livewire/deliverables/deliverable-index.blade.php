@@ -35,7 +35,12 @@
             <tbody class="divide-y divide-border-subtle">
                 @forelse ($deliverables as $deliverable)
                     <tr wire:key="deliverable-{{ $deliverable->id }}" class="table-row">
-                        <td class="table-cell">{{ $deliverable->name }}</td>
+                        <td class="table-cell">
+                            {{ $deliverable->name }}
+                            @if ($deliverable->is_intersemester)
+                                <span class="badge bg-accent-subtle text-accent">Intersemestral</span>
+                            @endif
+                        </td>
                         <td class="table-cell"><x-status-badge :status="$deliverable->status" /></td>
                         <td class="table-cell text-text-secondary">
                             @if ($deliverable->isCrossCutting())

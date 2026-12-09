@@ -81,6 +81,31 @@ class AssignmentIndexEmploymentTypeTest extends TestCase
     }
 
     /**
+     * Segunda revisión de la directora, punto 5 (fase B): "Muestra las
+     * fechas... en la distribución" — se muestran bajo la etiqueta de
+     * vinculación cuando el docente las tiene definidas.
+     */
+    public function test_the_column_shows_the_employment_dates_when_set(): void
+    {
+        $coordination = $this->coordination();
+        $teacher = $this->userWithRole(RoleName::Teacher, [
+            'employment_type' => 'tiempo_completo_4m',
+            'employment_starts_at' => '2026-02-01',
+            'employment_ends_at' => '2026-05-31',
+        ]);
+        TeacherAssignment::factory()->create([
+            'user_id' => $teacher->id,
+            'academic_period_id' => AcademicPeriod::factory()->create(['status' => AcademicPeriodStatus::Active])->id,
+        ]);
+
+        Livewire::actingAs($coordination)
+            ->test(AssignmentIndex::class)
+            ->set('periodFilter', null)
+            ->assertSee('1 feb 2026')
+            ->assertSee('31 may 2026');
+    }
+
+    /**
      * El filtro de periodo sigue funcionando exactamente igual: la nueva
      * columna no cambia qué filas entran ni cómo se ordenan (sigue por
      * fecha de creación descendente — esta tabla nunca estuvo ordenada

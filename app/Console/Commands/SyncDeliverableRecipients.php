@@ -6,6 +6,7 @@ use App\Enums\AcademicPeriodStatus;
 use App\Enums\DeliverableStatus;
 use App\Models\Deliverable;
 use App\Models\TeacherAssignment;
+use App\Models\User;
 use Illuminate\Console\Command;
 
 /**
@@ -26,6 +27,12 @@ use Illuminate\Console\Command;
  * tiene, no hay forma confiable de saber si nació en modo "todos" o
  * "específico" a partir solo del estado actual, así que se deja como
  * está en vez de adivinar.
+ *
+ * Segunda revisión de la directora, punto 5 (fase B): "faltante" excluye
+ * a quien TeacherAssignmentObserver tampoco habría sumado (docente 4M
+ * fuera de fechas, o cualquier 4M en un entregable "del intersemestral"
+ * — ver User::isEligibleRecipientOf()), para no proponer re-agregar a
+ * alguien que la resolución de destinatarios excluye a propósito.
  */
 class SyncDeliverableRecipients extends Command
 {
@@ -54,8 +61,12 @@ class SyncDeliverableRecipients extends Command
             $assignedUserIds = TeacherAssignment::query()
                 ->where('activity_id', $deliverable->activity_id)
                 ->where('academic_period_id', $deliverable->academic_period_id)
-                ->pluck('user_id')
-                ->unique();
+                ->with('user')
+                ->get()
+                ->pluck('user')
+                ->unique('id')
+                ->filter(fn (User $user) => $user->isEligibleRecipientOf($deliverable->is_intersemester, $deliverable->opens_at, $deliverable->due_at))
+                ->pluck('id');
 
             $recipientUserIds = $deliverable->recipients->pluck('id');
 

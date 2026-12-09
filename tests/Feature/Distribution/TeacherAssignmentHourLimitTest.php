@@ -199,6 +199,56 @@ class TeacherAssignmentHourLimitTest extends TestCase
     }
 
     /**
+     * Segunda revisión de la directora, punto 5 (fase B): aviso en vivo
+     * (nunca bloqueante) para un docente de 4 meses — sin fechas definidas
+     * avisa que todavía no hay restricción; con fechas, avisa el rango
+     * real. Nunca aparece para un docente de 11M/Planta.
+     */
+    public function test_a_four_month_teacher_without_dates_shows_a_warning_but_is_never_blocked(): void
+    {
+        $coordination = $this->userWithRole(RoleName::Coordination);
+        $teacher = $this->teacherWithEmploymentType('tiempo_completo_4m');
+        $period = AcademicPeriod::factory()->create(['status' => AcademicPeriodStatus::Active]);
+        $activity = Activity::factory()->create();
+        $programUnit = ProgramUnit::factory()->create();
+
+        $component = Livewire::actingAs($coordination)
+            ->test(AssignmentForm::class)
+            ->set('user_id', $teacher->id)
+            ->assertSee('vinculación de 4 meses sin fechas definidas');
+
+        $component->set('academic_period_id', $period->id)
+            ->set('activity_id', $activity->id)
+            ->set('program_unit_id', $programUnit->id)
+            ->set('assigned_hours', '10')
+            ->call('save')
+            ->assertHasNoErrors();
+    }
+
+    public function test_a_four_month_teacher_with_dates_shows_the_date_range_warning(): void
+    {
+        $coordination = $this->userWithRole(RoleName::Coordination);
+        $teacher = $this->teacherWithEmploymentType('medio_tiempo_4m');
+        $teacher->update(['employment_starts_at' => '2026-02-01', 'employment_ends_at' => '2026-05-31']);
+
+        Livewire::actingAs($coordination)
+            ->test(AssignmentForm::class)
+            ->set('user_id', $teacher->id)
+            ->assertSee('vinculación de 4 meses (1 feb 2026 a 31 may 2026)');
+    }
+
+    public function test_no_four_month_warning_for_an_eleven_month_teacher(): void
+    {
+        $coordination = $this->userWithRole(RoleName::Coordination);
+        $teacher = $this->teacherWithEmploymentType('tiempo_completo_11m');
+
+        Livewire::actingAs($coordination)
+            ->test(AssignmentForm::class)
+            ->set('user_id', $teacher->id)
+            ->assertDontSee('vinculación de 4 meses');
+    }
+
+    /**
      * Cambiar el tope en la tabla cambia el resultado de la validación —
      * confirma que de verdad se lee desde EmploymentTypeHourLimit en cada
      * guardado, no un valor fijo en el código.

@@ -61,6 +61,16 @@ class UserForm extends Component
 
     public string $employment_type = '';
 
+    /**
+     * Segunda revisión de la directora, punto 5 (fase B): fechas de
+     * vinculación — editables para cualquier tipo (ver showsEmploymentType()),
+     * pero solo obligatorias para los tipos de 4 meses (ver
+     * employmentTypeRequiresDates() y la validación en save()).
+     */
+    public string $employment_starts_at = '';
+
+    public string $employment_ends_at = '';
+
     public function mount(?User $user = null): void
     {
         // Livewire/the container can hand mount() a freshly instantiated,
@@ -80,7 +90,18 @@ class UserForm extends Component
             $this->document_type = (string) $this->user->document_type;
             $this->program_unit_id = $this->user->program_unit_id;
             $this->employment_type = (string) $this->user->employment_type;
+            $this->employment_starts_at = $this->user->employment_starts_at?->format('Y-m-d') ?? '';
+            $this->employment_ends_at = $this->user->employment_ends_at?->format('Y-m-d') ?? '';
         }
+    }
+
+    /**
+     * Fase B: solo los tipos de 4 meses exigen fechas de vinculación —
+     * para los demás (incluido "Sin definir") son opcionales.
+     */
+    public function employmentTypeRequiresDates(): bool
+    {
+        return EmploymentType::tryFrom($this->employment_type)?->isFourMonth() ?? false;
     }
 
     /**
@@ -210,6 +231,11 @@ class UserForm extends Component
             // "Sin definir" es un estado válido y persistente (ver
             // showsEmploymentType()), no algo que bloquear hasta llenar.
             'employment_type' => ['nullable', Rule::in(array_column(EmploymentType::cases(), 'value'))],
+            // Fase B: solo obligatorias para los tipos de 4 meses (ver
+            // employmentTypeRequiresDates()) — para los demás son
+            // opcionales (nullable) aunque sí editables.
+            'employment_starts_at' => [$this->employmentTypeRequiresDates() ? 'required' : 'nullable', 'date'],
+            'employment_ends_at' => [$this->employmentTypeRequiresDates() ? 'required' : 'nullable', 'date', 'after_or_equal:employment_starts_at'],
         ]);
 
         if ($this->user && $data['is_active'] && $this->blocksRoleRemoval($data['selectedRoles'])) {
@@ -224,6 +250,8 @@ class UserForm extends Component
             'document_type' => $data['document_type'] ?: null,
             'program_unit_id' => $data['program_unit_id'] ?: null,
             'employment_type' => $data['employment_type'] ?: null,
+            'employment_starts_at' => $data['employment_starts_at'] ?: null,
+            'employment_ends_at' => $data['employment_ends_at'] ?: null,
         ];
 
         if (! empty($data['password'])) {

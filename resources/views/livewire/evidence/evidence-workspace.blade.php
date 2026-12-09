@@ -67,6 +67,9 @@
                     Obligatoria{{ $deliverable->weight_percentage !== null ? ' ('.$deliverable->weight_percentage.'%)' : '' }}
                 </span>
             @endif
+            @if ($deliverable->is_intersemester)
+                <span class="badge bg-accent-subtle text-sm text-accent">Intersemestral</span>
+            @endif
             <span class="inline-flex items-center gap-1">
                 <x-icon name="calendar" class="h-4 w-4 shrink-0" />
                 @if ($sameDueAndClose)

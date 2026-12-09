@@ -75,6 +75,14 @@ class DeliverableForm extends Component
 
     public bool $is_mandatory = true;
 
+    /**
+     * Segunda revisión de la directora, punto 5 (fase B): "Entrega del
+     * intersemestral" — solo los docentes de 11 meses (Planta, TC 11M,
+     * MT 11M) pueden recibirla (ver candidateTeachers() y
+     * User::isEligibleRecipientOf()).
+     */
+    public bool $is_intersemester = false;
+
     public string $periodicity_type = '';
 
     public string $opens_at = '';
@@ -155,6 +163,7 @@ class DeliverableForm extends Component
             $this->completion_criteria = (string) $this->deliverable->completion_criteria;
             $this->reference_url = (string) $this->deliverable->reference_url;
             $this->is_mandatory = $this->deliverable->is_mandatory;
+            $this->is_intersemester = $this->deliverable->is_intersemester;
             $this->periodicity_type = $this->deliverable->periodicity_type->value;
             $this->opens_at = $this->deliverable->opens_at->format('Y-m-d\TH:i');
             $this->due_at = $this->deliverable->due_at->format('Y-m-d\TH:i');
@@ -199,6 +208,7 @@ class DeliverableForm extends Component
             $this->reference_url = '';
             $this->inheritedReferenceFileIds = [];
             $this->is_mandatory = $this->defaultIsMandatory();
+            $this->is_intersemester = false;
             $this->periodicity_type = PeriodicityType::Single->value;
             $this->allowed_evidence_types = [];
             $this->allowed_file_types = [];
@@ -224,6 +234,7 @@ class DeliverableForm extends Component
         // heredado de la anterior — nunca se combinan.
         $this->inheritedReferenceFileIds = $template->activeReferenceFiles()->pluck('id')->all();
         $this->is_mandatory = $template->is_mandatory;
+        $this->is_intersemester = $template->is_intersemester;
         $this->periodicity_type = $template->periodicity_type->value;
         $this->allowed_evidence_types = $template->allowed_evidence_types;
         $this->allowed_file_types = $template->allowed_file_types ?? [];
@@ -292,6 +303,32 @@ class DeliverableForm extends Component
     }
 
     /**
+     * Mismo motivo que updatedActivityId()/updatedAcademicPeriodId(): a
+     * diferencia de is_mandatory (que nunca afecta quién es candidato),
+     * is_intersemester y las fechas opens_at/due_at sí pueden sacar a un
+     * docente 4M de la lista de candidatos (ver candidateTeachers()) — si
+     * ya estaba marcado en recipient_ids antes de este cambio, hay que
+     * quitarlo para no guardarlo como destinatario inválido.
+     */
+    public function updatedIsIntersemester(): void
+    {
+        $this->recipient_ids = $this->pruneRecipientIdsToCandidates();
+        $this->resetErrorBag('recipient_ids');
+    }
+
+    public function updatedOpensAt(): void
+    {
+        $this->recipient_ids = $this->pruneRecipientIdsToCandidates();
+        $this->resetErrorBag('recipient_ids');
+    }
+
+    public function updatedDueAt(): void
+    {
+        $this->recipient_ids = $this->pruneRecipientIdsToCandidates();
+        $this->resetErrorBag('recipient_ids');
+    }
+
+    /**
      * Quita de recipient_ids solo los que de verdad dejaron de ser
      * candidatos para el ámbito (actividad + periodo, o transversal)
      * actual — nunca un vaciado completo, para no perder una selección
@@ -347,20 +384,29 @@ class DeliverableForm extends Component
     private function candidateTeachers()
     {
         if ($this->scope_type === 'activity' && $this->activity_id && $this->academic_period_id) {
-            return User::whereHas('teacherAssignments', fn ($q) => $q
+            $teachers = User::whereHas('teacherAssignments', fn ($q) => $q
                 ->where('activity_id', $this->activity_id)
                 ->where('academic_period_id', $this->academic_period_id)
             )->orderByAccentInsensitive('name')->get();
-        }
-
-        if ($this->scope_type === 'cross_cutting') {
-            return User::where('is_active', true)
+        } elseif ($this->scope_type === 'cross_cutting') {
+            $teachers = User::where('is_active', true)
                 ->whereHas('roles', fn ($q) => $q->where('name', RoleName::Teacher->value))
                 ->orderByAccentInsensitive('name')
                 ->get();
+        } else {
+            return collect();
         }
 
-        return collect();
+        // Punto 5 (fase B): excluye en silencio a quien no sea elegible
+        // para este entregable (docente 4M fuera de fechas, o cualquier 4M
+        // si es "del intersemestral") — único punto de filtrado, del que
+        // dependen la lista de checkboxes del paso 5, pruneRecipientIdsToCandidates(),
+        // validateRecipients() y la resolución real en save()/saveAsDraft().
+        return $teachers->filter(fn (User $teacher) => $teacher->isEligibleRecipientOf(
+            $this->is_intersemester,
+            $this->opens_at ?: null,
+            $this->due_at ?: null,
+        ))->values();
     }
 
     /**
@@ -402,6 +448,7 @@ class DeliverableForm extends Component
                 'max_file_size_mb' => ['required', 'integer', 'min:1', 'max:100'],
                 'weight_percentage' => ['nullable', 'integer', 'min:1', 'max:100'],
                 'is_mandatory' => ['boolean'],
+                'is_intersemester' => ['boolean'],
             ],
             default => [],
         };

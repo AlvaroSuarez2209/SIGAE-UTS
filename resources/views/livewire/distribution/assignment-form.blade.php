@@ -69,6 +69,12 @@
                     Acumulado del semestre (17 semanas): {{ $this->semesterAccumulatedLabel() }}.
                 </p>
             @endif
+            @if ($this->fourMonthEmploymentWarning())
+                <p class="field-help flex items-center gap-1.5 text-status-warning">
+                    <x-icon name="alert-circle" class="h-3.5 w-3.5 shrink-0" />
+                    {{ $this->fourMonthEmploymentWarning() }}
+                </p>
+            @endif
             @error('assigned_hours') <p class="field-error">{{ $message }}</p> @enderror
         </div>
 

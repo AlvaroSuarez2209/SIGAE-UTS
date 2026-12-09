@@ -175,6 +175,13 @@
         </div>
 
         <div class="flex items-center gap-2">
+            <input type="checkbox" wire:model="is_intersemester" id="is_intersemester" class="field-checkbox">
+            <label for="is_intersemester" class="text-sm text-text-secondary">
+                Entrega del intersemestral <span class="font-normal text-text-secondary">(valor por defecto para los entregables creados desde esta plantilla; solo los docentes de 11 meses pueden recibirla)</span>
+            </label>
+        </div>
+
+        <div class="flex items-center gap-2">
             <input type="checkbox" wire:model="is_active" id="is_active" class="field-checkbox">
             <label for="is_active" class="text-sm text-text-secondary">Activa</label>
         </div>

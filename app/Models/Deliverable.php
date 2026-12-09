@@ -46,6 +46,7 @@ class Deliverable extends Model
         'completion_criteria',
         'reference_url',
         'is_mandatory',
+        'is_intersemester',
         'periodicity_type',
         'opens_at',
         'due_at',
@@ -62,6 +63,7 @@ class Deliverable extends Model
     {
         return [
             'is_mandatory' => 'boolean',
+            'is_intersemester' => 'boolean',
             'status' => DeliverableStatus::class,
             'periodicity_type' => PeriodicityType::class,
             'opens_at' => 'datetime',

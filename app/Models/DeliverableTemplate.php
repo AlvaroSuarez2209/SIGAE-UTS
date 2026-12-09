@@ -21,6 +21,7 @@ class DeliverableTemplate extends Model
         'completion_criteria',
         'reference_url',
         'is_mandatory',
+        'is_intersemester',
         'periodicity_type',
         'allowed_evidence_types',
         'allowed_file_types',
@@ -34,6 +35,7 @@ class DeliverableTemplate extends Model
     {
         return [
             'is_mandatory' => 'boolean',
+            'is_intersemester' => 'boolean',
             'is_active' => 'boolean',
             'periodicity_type' => PeriodicityType::class,
             'allowed_evidence_types' => 'array',

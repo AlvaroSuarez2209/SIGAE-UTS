@@ -85,6 +85,38 @@ class AssignmentForm extends Component
         return $teacher !== null && $teacher->employment_type === null;
     }
 
+    /**
+     * Segunda revisión de la directora, punto 5 (fase B): aviso en vivo
+     * (nunca bloqueante, ver REGLAS del prompt B) para un docente de 4
+     * meses — los entregables de esta actividad solo le llegarán si su
+     * rango opens_at..due_at se cruza con su vinculación (ver
+     * User::isEligibleRecipientOf(), que aplica la exclusión real y
+     * silenciosa al resolver destinatarios). Null si no aplica (no hay
+     * docente elegido, o su vinculación no es de 4 meses).
+     */
+    public function fourMonthEmploymentWarning(): ?string
+    {
+        if (! $this->user_id) {
+            return null;
+        }
+
+        $teacher = User::find($this->user_id);
+
+        if (! $teacher || $teacher->employment_type === null) {
+            return null;
+        }
+
+        if (! EmploymentType::from($teacher->employment_type)->isFourMonth()) {
+            return null;
+        }
+
+        if (! $teacher->employment_starts_at || ! $teacher->employment_ends_at) {
+            return 'Este docente tiene vinculación de 4 meses sin fechas definidas: mientras no se definan en su perfil, recibirá los entregables de esta actividad sin restricción por fecha.';
+        }
+
+        return "Este docente tiene vinculación de 4 meses ({$teacher->employment_starts_at->toReadable()} a {$teacher->employment_ends_at->toReadable()}). Solo recibirá los entregables de esta actividad cuyo rango de fechas se cruce con esa vinculación.";
+    }
+
     public function mount(?TeacherAssignment $teacherAssignment = null): void
     {
         $this->assignment = $teacherAssignment?->exists ? $teacherAssignment : null;

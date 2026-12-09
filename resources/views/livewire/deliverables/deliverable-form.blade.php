@@ -64,6 +64,9 @@
                 <p><span class="field-label">Tipos de evidencia</span> {{ collect($evidenceTypeOptions)->filter(fn ($o) => in_array($o->value, $allowed_evidence_types))->map->label()->join(', ') }}</p>
                 <p><span class="field-label">Peso porcentual</span> {{ $weight_percentage ? $weight_percentage.'%' : 'Igual que los demás obligatorios' }}</p>
                 <p><span class="field-label">Obligatorio</span> {{ $is_mandatory ? 'Sí' : 'No' }}</p>
+                @if ($is_intersemester)
+                    <p><span class="badge bg-accent-subtle text-sm text-accent">Intersemestral</span></p>
+                @endif
             </div>
 
             <div class="space-y-4">
@@ -427,6 +430,13 @@
                     <input type="checkbox" wire:model="is_mandatory" id="is_mandatory" class="field-checkbox">
                     <label for="is_mandatory" class="text-sm text-text-secondary">Obligatorio (afecta el % de avance)</label>
                 </div>
+
+                <div class="flex items-center gap-2">
+                    <input type="checkbox" wire:model="is_intersemester" id="is_intersemester" class="field-checkbox">
+                    <label for="is_intersemester" class="text-sm text-text-secondary">
+                        Entrega del intersemestral <span class="font-normal text-text-secondary">(solo los docentes de 11 meses — Planta, Tiempo completo 11M, Medio tiempo 11M — pueden recibirla)</span>
+                    </label>
+                </div>
             </div>
 
             {{-- Paso 5: Destinatarios --}}
@@ -543,6 +553,7 @@
                             </p>
                             <p class="text-sm text-text-secondary">
                                 Peso: {{ $weight_percentage ? $weight_percentage.'%' : 'igual que los demás obligatorios' }} · {{ $is_mandatory ? 'Obligatorio' : 'No obligatorio' }}
+                                @if ($is_intersemester) · <span class="badge bg-accent-subtle text-accent">Intersemestral</span>@endif
                             </p>
                         </div>
                         <button type="button" wire:click="goToStep(4)" class="btn-text shrink-0 text-text-secondary">Editar</button>

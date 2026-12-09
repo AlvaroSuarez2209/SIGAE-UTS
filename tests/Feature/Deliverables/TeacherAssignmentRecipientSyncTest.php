@@ -141,6 +141,58 @@ class TeacherAssignmentRecipientSyncTest extends TestCase
         $this->assertFalse($deliverable->recipients()->whereKey($teacher->id)->exists());
     }
 
+    /**
+     * Segunda revisión de la directora, punto 5 (fase B): el observer
+     * respeta la misma elegibilidad que DeliverableForm::candidateTeachers()
+     * ya aplica al publicar — un docente 4M fuera de fechas no se suma
+     * aquí tampoco.
+     */
+    public function test_a_four_month_teacher_outside_their_employment_dates_is_not_added(): void
+    {
+        $period = AcademicPeriod::factory()->create(['status' => AcademicPeriodStatus::Active]);
+        $activity = Activity::factory()->create();
+        $deliverable = Deliverable::factory()->create([
+            'academic_period_id' => $period->id,
+            'activity_id' => $activity->id,
+            'recipient_mode' => 'all',
+            'opens_at' => '2026-08-01',
+            'due_at' => '2026-08-15',
+        ]);
+        $teacher = $this->teacher();
+        $teacher->update([
+            'employment_type' => 'tiempo_completo_4m',
+            'employment_starts_at' => '2026-02-01',
+            'employment_ends_at' => '2026-05-31',
+        ]);
+
+        $this->assignTeacher($teacher, $activity, $period);
+
+        $this->assertFalse($deliverable->recipients()->whereKey($teacher->id)->exists());
+        $this->assertDatabaseMissing('evidences', ['deliverable_id' => $deliverable->id, 'user_id' => $teacher->id]);
+    }
+
+    public function test_a_four_month_teacher_is_never_added_to_an_intersemester_deliverable(): void
+    {
+        $period = AcademicPeriod::factory()->create(['status' => AcademicPeriodStatus::Active]);
+        $activity = Activity::factory()->create();
+        $deliverable = Deliverable::factory()->create([
+            'academic_period_id' => $period->id,
+            'activity_id' => $activity->id,
+            'recipient_mode' => 'all',
+            'is_intersemester' => true,
+        ]);
+        $teacher = $this->teacher();
+        $teacher->update([
+            'employment_type' => 'tiempo_completo_4m',
+            'employment_starts_at' => now()->subMonth(),
+            'employment_ends_at' => now()->addMonth(),
+        ]);
+
+        $this->assignTeacher($teacher, $activity, $period);
+
+        $this->assertFalse($deliverable->recipients()->whereKey($teacher->id)->exists());
+    }
+
     public function test_a_deliverable_in_specific_mode_is_not_touched(): void
     {
         $period = AcademicPeriod::factory()->create(['status' => AcademicPeriodStatus::Active]);

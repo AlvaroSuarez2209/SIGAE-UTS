@@ -55,6 +55,12 @@
                         <td class="table-cell">
                             @if ($assignment->user->employment_type)
                                 <span class="text-text-secondary">{{ \App\Enums\EmploymentType::from($assignment->user->employment_type)->label() }}</span>
+                                @if ($assignment->user->employment_starts_at || $assignment->user->employment_ends_at)
+                                    <br>
+                                    <span class="text-xs text-text-secondary">
+                                        {{ $assignment->user->employment_starts_at?->toReadable() ?? '—' }} a {{ $assignment->user->employment_ends_at?->toReadable() ?? '—' }}
+                                    </span>
+                                @endif
                             @else
                                 <span class="inline-flex items-center gap-1 text-status-warning">
                                     <x-icon name="alert-circle" class="h-4 w-4 shrink-0" /> Sin definir

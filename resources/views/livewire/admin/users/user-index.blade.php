@@ -57,6 +57,12 @@
                             @php $needsEmploymentType = $user->hasRole(\App\Enums\RoleName::Teacher) || $user->hasRole(\App\Enums\RoleName::Leader); @endphp
                             @if ($user->employment_type)
                                 <span class="text-text-secondary">{{ \App\Enums\EmploymentType::from($user->employment_type)->label() }}</span>
+                                @if ($user->employment_starts_at || $user->employment_ends_at)
+                                    <br>
+                                    <span class="text-xs text-text-secondary">
+                                        {{ $user->employment_starts_at?->toReadable() ?? '—' }} a {{ $user->employment_ends_at?->toReadable() ?? '—' }}
+                                    </span>
+                                @endif
                             @elseif ($needsEmploymentType)
                                 <span class="inline-flex items-center gap-1 text-status-warning">
                                     <x-icon name="alert-circle" class="h-4 w-4 shrink-0" /> Sin definir

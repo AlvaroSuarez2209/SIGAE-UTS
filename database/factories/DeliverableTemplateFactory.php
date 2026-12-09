@@ -20,6 +20,7 @@ class DeliverableTemplateFactory extends Factory
             'instructions' => fake()->paragraph(),
             'completion_criteria' => fake()->sentence(),
             'is_mandatory' => true,
+            'is_intersemester' => false,
             'periodicity_type' => PeriodicityType::Single,
             'allowed_evidence_types' => [EvidenceType::File->value],
             'allowed_file_types' => ['pdf'],

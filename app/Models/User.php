@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\EmploymentType;
 use App\Enums\RoleName;
 // use Illuminate\Contracts\Auth\MustVerifyEmail;
 use App\Models\Concerns\Auditable;
@@ -14,6 +15,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Support\Carbon;
 
 class User extends Authenticatable
 {
@@ -31,6 +33,8 @@ class User extends Authenticatable
         'document_type',
         'program_unit_id',
         'employment_type',
+        'employment_starts_at',
+        'employment_ends_at',
         'email',
         'password',
         'is_active',
@@ -57,6 +61,8 @@ class User extends Authenticatable
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
             'is_active' => 'boolean',
+            'employment_starts_at' => 'date',
+            'employment_ends_at' => 'date',
         ];
     }
 
@@ -104,6 +110,47 @@ class User extends Authenticatable
             ->where('starts_at', '<=', now())
             ->where(fn ($query) => $query->whereNull('ends_at')->orWhere('ends_at', '>=', now()))
             ->exists();
+    }
+
+    /**
+     * Segunda revisión de la directora, punto 5 (fase B): si este docente
+     * puede recibir un entregable con estas características. Dos reglas,
+     * solo para tipos de 4 meses (los 11M, Planta incluida, siempre son
+     * elegibles):
+     * - Nunca elegible para un entregable "del intersemestral" ($isIntersemester) —
+     *   solo los 11M trabajan en el intersemestral.
+     * - Elegible solo si su vinculación (employment_starts_at..employment_ends_at)
+     *   se cruza con el rango $opensAt..$dueAt del entregable.
+     * SUPUESTO confirmado: sin fechas de vinculación definidas (típico justo
+     * después de esta migración, antes de que alguien las llene), se
+     * considera elegible — mismo criterio que "vinculación sin definir" en
+     * la fase A (avisar en la pantalla, nunca excluir en silencio por falta
+     * de dato).
+     */
+    public function isEligibleRecipientOf(bool $isIntersemester, Carbon|string|null $opensAt, Carbon|string|null $dueAt): bool
+    {
+        if (! $this->employment_type) {
+            return true;
+        }
+
+        $employmentType = EmploymentType::from($this->employment_type);
+
+        if (! $employmentType->isFourMonth()) {
+            return true;
+        }
+
+        if ($isIntersemester) {
+            return false;
+        }
+
+        if (! $this->employment_starts_at || ! $this->employment_ends_at || ! $opensAt || ! $dueAt) {
+            return true;
+        }
+
+        $opensAt = $opensAt instanceof Carbon ? $opensAt : Carbon::parse($opensAt);
+        $dueAt = $dueAt instanceof Carbon ? $dueAt : Carbon::parse($dueAt);
+
+        return $this->employment_starts_at->lte($dueAt) && $this->employment_ends_at->gte($opensAt);
     }
 
     public function hasRole(RoleName|string $role): bool

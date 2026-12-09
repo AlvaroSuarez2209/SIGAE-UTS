@@ -81,6 +81,8 @@ administradores, auditores) y su referencia institucional.
 | `document_type` | string | sí | `null` | **Agregada 2026-10-05.** Código crudo (`CC`, `CE`, `TI`, `PA` — los mismos 4 que acepta la importación masiva, ver `App\Services\TeacherImport\TeacherImportService::DOCUMENT_TYPES`). Deliberadamente **sin** cast a `App\Enums\DocumentType` (ese enum es solo la etiqueta legible, reutilizada en `UserForm`/"Mi perfil"/`AuditLogPresenter`): un cast a enum rompería la comparación cruda que hace `TeacherImportService::resolveAction()` contra el valor del archivo importado |
 | `program_unit_id` | bigint | sí | `null` | **Agregada 2026-10-05.** FK a `program_units`, `nullOnDelete`. Programa de adscripción informativo del docente/líder — independiente de `teacher_assignments`/`leaderships` reales; cambiarlo solo afecta los filtros de Coordinación e Informes |
 | `employment_type` | string | sí | `null` | **Agregada 2026-11-06, valores renombrados 2026-12-08 (segunda revisión de la directora, punto 5).** Uno de los 5 valores de `App\Enums\EmploymentType`: `planta`, `tiempo_completo_11m`, `medio_tiempo_11m`, `tiempo_completo_4m`, `medio_tiempo_4m` — nunca obligatorio, "Sin definir" cuando es `null`. Sin cast a enum, mismo criterio que `document_type` (ver arriba). Usado por `AssignmentForm` para validar el tope semanal de horas (ver `employment_type_hour_limits`) |
+| `employment_starts_at` | date | sí | `null` | **Agregada 2026-12-08 (segunda revisión de la directora, punto 5, fase B).** Fecha de inicio de la vinculación — editable para cualquier tipo, pero obligatoria (junto con `employment_ends_at`, fin ≥ inicio) solo para los tipos de 4 meses. Usada por `User::isEligibleRecipientOf()` para decidir si un docente 4M recibe un entregable cuyo rango `opens_at..due_at` se cruce con esta vinculación |
+| `employment_ends_at` | date | sí | `null` | **Agregada 2026-12-08 (segunda revisión de la directora, punto 5, fase B).** Fecha de fin de la vinculación — ver `employment_starts_at` |
 | `email` | string | no | — | Único; usado para login |
 | `email_verified_at` | timestamp | sí | `null` | No usado activamente (no hay verificación de correo en el MVP) |
 | `password` | string | no | — | Hash bcrypt (cast `hashed` de Laravel) |
@@ -301,6 +303,7 @@ sirve para prellenar entregables concretos).
 | `name` | string | no | — | **Único desde 2026-10-05** (respaldo a nivel de BD; la protección real insensible a mayúsculas/tildes la hace `CaseAccentInsensitiveUnique` en `TemplateForm::save()`) |
 | `description`, `instructions`, `completion_criteria` | text | sí | `null` | |
 | `is_mandatory` | boolean | no | `true` | |
+| `is_intersemester` | boolean | no | `false` | **Agregada 2026-12-08 (segunda revisión de la directora, punto 5, fase B).** Valor por defecto para "Entrega del intersemestral" (ver la misma columna en `deliverables`), copiado al entregable al elegir esta plantilla — nunca leído para nada más |
 | `periodicity_type` | string | no | — | Enum `App\Enums\PeriodicityType`: `single`, `by_term`, `monthly`, `biweekly`, `weekly`, `by_milestone`, `extraordinary` |
 | `allowed_evidence_types` | json | no | — | Array de `App\Enums\EvidenceType`: `file`, `text`, `link` (ver nota de migración de fusión más abajo) |
 | `allowed_file_types` | json | sí | `null` | Array de extensiones, ej. `["pdf","docx"]` |
@@ -328,8 +331,9 @@ creados.
 | `name` | string | no | — | |
 | `description`, `instructions`, `completion_criteria` | text | sí | `null` | |
 | `is_mandatory` | boolean | no | `true` | Solo los obligatorios afectan el % de avance |
+| `is_intersemester` | boolean | no | `false` | **Agregada 2026-12-08 (segunda revisión de la directora, punto 5, fase B).** "Entrega del intersemestral" — solo puede llegar a docentes de 11 meses (`planta`, `tiempo_completo_11m`, `medio_tiempo_11m`); un docente 4M nunca se le asigna, sin importar sus fechas de vinculación (ver `User::isEligibleRecipientOf()`, usado por `DeliverableForm::candidateTeachers()`, `TeacherAssignmentObserver` y el comando `deliverables:sync-recipients`) |
 | `periodicity_type` | string | no | — | Ver enum arriba |
-| `opens_at`, `due_at` | datetime | no | — | |
+| `opens_at`, `due_at` | datetime | no | — | Además de delimitar el entregable, acotan — junto con `is_intersemester` — qué docentes 4M son elegibles como destinatarios: solo quienes tengan `employment_starts_at..employment_ends_at` cruzado con este rango (sin fechas definidas, se consideran elegibles hasta que se definan) |
 | `closes_at` | datetime | sí | `null` | |
 | `allowed_evidence_types` | json | no | — | Ver enum `EvidenceType` arriba |
 | `allowed_file_types` | json | sí | `null` | |

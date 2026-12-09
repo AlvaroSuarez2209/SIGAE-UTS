@@ -50,4 +50,16 @@ enum EmploymentType: string
             self::TiempoCompleto4M, self::MedioTiempo4M => '4 meses por semestre, según fechas',
         };
     }
+
+    /**
+     * Fase B: los tipos de 4 meses son los únicos con fechas de vinculación
+     * reales que importan — las que acotan qué entregables puede recibir el
+     * docente (ver User::isEligibleRecipientOf()) y los únicos excluidos de
+     * los entregables marcados "Entrega del intersemestral" (los 11M,
+     * Planta incluida, sí trabajan en el intersemestral).
+     */
+    public function isFourMonth(): bool
+    {
+        return in_array($this, [self::TiempoCompleto4M, self::MedioTiempo4M], true);
+    }
 }

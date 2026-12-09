@@ -41,7 +41,12 @@
                     <tbody class="divide-y divide-border-subtle">
                         @foreach ($evidences as $evidence)
                             <tr wire:key="evidence-{{ $evidence->id }}" class="table-row">
-                                <td class="table-cell truncate" title="{{ $evidence->deliverable->name }}">{{ $evidence->deliverable->name }}</td>
+                                <td class="table-cell truncate" title="{{ $evidence->deliverable->name }}">
+                                    {{ $evidence->deliverable->name }}
+                                    @if ($evidence->deliverable->is_intersemester)
+                                        <span class="badge bg-accent-subtle text-accent">Intersemestral</span>
+                                    @endif
+                                </td>
                                 <td class="table-cell text-text-secondary">{{ $evidence->deliverable->is_mandatory ? 'Sí' : 'No' }}</td>
                                 <td class="table-cell text-text-secondary">{{ $evidence->deliverable->due_at->toReadable() }}</td>
                                 <td class="table-cell">

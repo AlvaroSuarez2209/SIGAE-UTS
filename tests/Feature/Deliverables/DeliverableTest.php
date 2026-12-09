@@ -328,6 +328,202 @@ class DeliverableTest extends TestCase
         );
     }
 
+    /**
+     * Segunda revisión de la directora, punto 5 (fase B): un docente 4M
+     * cuya vinculación no se cruza con el rango opens_at..due_at del
+     * entregable se excluye en silencio al resolver destinatarios — nunca
+     * un error, simplemente no aparece como candidato.
+     */
+    public function test_a_four_month_teacher_outside_their_employment_dates_does_not_receive_the_deliverable(): void
+    {
+        $admin = $this->userWithRole(RoleName::Administrator);
+        $period = AcademicPeriod::factory()->create(['status' => AcademicPeriodStatus::Active]);
+        $activity = Activity::factory()->create();
+        $teacher = $this->teacher();
+        $teacher->update([
+            'employment_type' => 'tiempo_completo_4m',
+            'employment_starts_at' => '2026-02-01',
+            'employment_ends_at' => '2026-05-31',
+        ]);
+
+        TeacherAssignment::factory()->create([
+            'user_id' => $teacher->id,
+            'academic_period_id' => $period->id,
+            'activity_id' => $activity->id,
+        ]);
+
+        Livewire::actingAs($admin)
+            ->test(DeliverableForm::class)
+            ->set('academic_period_id', $period->id)
+            ->set('scope_type', 'activity')
+            ->set('activity_id', $activity->id)
+            ->set($this->baseFormState())
+            ->set('opens_at', '2026-08-01 00:00:00')
+            ->set('due_at', '2026-08-15 00:00:00')
+            ->set('recipient_mode', 'all')
+            ->call('save')
+            ->assertHasErrors('recipient_ids');
+
+        $this->assertDatabaseCount('deliverables', 0);
+    }
+
+    public function test_a_four_month_teacher_within_their_employment_dates_receives_the_deliverable(): void
+    {
+        $admin = $this->userWithRole(RoleName::Administrator);
+        $period = AcademicPeriod::factory()->create(['status' => AcademicPeriodStatus::Active]);
+        $activity = Activity::factory()->create();
+        $teacher = $this->teacher();
+        $teacher->update([
+            'employment_type' => 'tiempo_completo_4m',
+            'employment_starts_at' => '2026-02-01',
+            'employment_ends_at' => '2026-05-31',
+        ]);
+
+        TeacherAssignment::factory()->create([
+            'user_id' => $teacher->id,
+            'academic_period_id' => $period->id,
+            'activity_id' => $activity->id,
+        ]);
+
+        Livewire::actingAs($admin)
+            ->test(DeliverableForm::class)
+            ->set('academic_period_id', $period->id)
+            ->set('scope_type', 'activity')
+            ->set('activity_id', $activity->id)
+            ->set($this->baseFormState())
+            ->set('opens_at', '2026-03-01 00:00:00')
+            ->set('due_at', '2026-03-15 00:00:00')
+            ->set('recipient_mode', 'all')
+            ->call('save')
+            ->assertHasNoErrors();
+
+        $deliverable = Deliverable::firstOrFail();
+        $this->assertEqualsCanonicalizing([$teacher->id], $deliverable->recipients->pluck('id')->all());
+    }
+
+    /**
+     * Un entregable "del intersemestral" solo puede llegar a docentes de
+     * 11 meses — un 4M nunca lo recibe, sin importar sus fechas.
+     */
+    public function test_an_eleven_month_teacher_receives_an_intersemester_deliverable(): void
+    {
+        $admin = $this->userWithRole(RoleName::Administrator);
+        $period = AcademicPeriod::factory()->create(['status' => AcademicPeriodStatus::Active]);
+        $activity = Activity::factory()->create();
+        $teacher = $this->teacher();
+        $teacher->update(['employment_type' => 'tiempo_completo_11m']);
+
+        TeacherAssignment::factory()->create([
+            'user_id' => $teacher->id,
+            'academic_period_id' => $period->id,
+            'activity_id' => $activity->id,
+        ]);
+
+        Livewire::actingAs($admin)
+            ->test(DeliverableForm::class)
+            ->set('academic_period_id', $period->id)
+            ->set('scope_type', 'activity')
+            ->set('activity_id', $activity->id)
+            ->set($this->baseFormState())
+            ->set('is_intersemester', true)
+            ->set('recipient_mode', 'all')
+            ->call('save')
+            ->assertHasNoErrors();
+
+        $deliverable = Deliverable::firstOrFail();
+        $this->assertTrue($deliverable->is_intersemester);
+        $this->assertEqualsCanonicalizing([$teacher->id], $deliverable->recipients->pluck('id')->all());
+    }
+
+    public function test_a_four_month_teacher_never_receives_an_intersemester_deliverable_even_within_their_dates(): void
+    {
+        $admin = $this->userWithRole(RoleName::Administrator);
+        $period = AcademicPeriod::factory()->create(['status' => AcademicPeriodStatus::Active]);
+        $activity = Activity::factory()->create();
+        $teacher = $this->teacher();
+        $teacher->update([
+            'employment_type' => 'tiempo_completo_4m',
+            'employment_starts_at' => '2026-02-01',
+            'employment_ends_at' => '2026-05-31',
+        ]);
+
+        TeacherAssignment::factory()->create([
+            'user_id' => $teacher->id,
+            'academic_period_id' => $period->id,
+            'activity_id' => $activity->id,
+        ]);
+
+        Livewire::actingAs($admin)
+            ->test(DeliverableForm::class)
+            ->set('academic_period_id', $period->id)
+            ->set('scope_type', 'activity')
+            ->set('activity_id', $activity->id)
+            ->set($this->baseFormState())
+            ->set('opens_at', '2026-03-01 00:00:00')
+            ->set('due_at', '2026-03-15 00:00:00')
+            ->set('is_intersemester', true)
+            ->set('recipient_mode', 'all')
+            ->call('save')
+            ->assertHasErrors('recipient_ids');
+
+        $this->assertDatabaseCount('deliverables', 0);
+    }
+
+    public function test_the_intersemester_badge_is_shown_in_the_index_and_in_the_teacher_and_leader_detail_views(): void
+    {
+        $admin = $this->userWithRole(RoleName::Administrator);
+        $period = AcademicPeriod::factory()->create(['status' => AcademicPeriodStatus::Active]);
+        $activity = Activity::factory()->create();
+        $teacher = $this->teacher();
+        $teacher->update(['employment_type' => 'tiempo_completo_11m']);
+        $programUnit = \App\Models\ProgramUnit::factory()->create();
+
+        $assignment = TeacherAssignment::factory()->create([
+            'user_id' => $teacher->id,
+            'academic_period_id' => $period->id,
+            'activity_id' => $activity->id,
+            'program_unit_id' => $programUnit->id,
+        ]);
+
+        Livewire::actingAs($admin)
+            ->test(DeliverableForm::class)
+            ->set('academic_period_id', $period->id)
+            ->set('scope_type', 'activity')
+            ->set('activity_id', $activity->id)
+            ->set($this->baseFormState())
+            ->set('is_intersemester', true)
+            ->set('recipient_mode', 'all')
+            ->call('save');
+
+        Livewire::actingAs($admin)
+            ->test(\App\Livewire\Deliverables\DeliverableIndex::class)
+            ->assertSee('Intersemestral');
+
+        $evidence = Evidence::where('user_id', $teacher->id)->firstOrFail();
+
+        Livewire::actingAs($teacher)
+            ->test(\App\Livewire\Evidence\EvidenceWorkspace::class, ['evidence' => $evidence])
+            ->assertSee('Intersemestral');
+
+        $version = $evidence->startOrGetDraftVersion($teacher);
+        $version->update(['description' => 'Contenido de prueba']);
+        $evidence->submitCurrentVersion();
+
+        $leader = $this->userWithRole(RoleName::Leader);
+        \App\Models\Leadership::factory()->create([
+            'user_id' => $leader->id,
+            'academic_period_id' => $period->id,
+            'activity_id' => null,
+            'program_unit_id' => $programUnit->id,
+            'starts_at' => now()->subDay(),
+            'ends_at' => null,
+        ]);
+
+        Livewire::actingAs($leader)
+            ->test(\App\Livewire\Reviews\ReviewShow::class, ['evidence' => $evidence->fresh()])
+            ->assertSee('Intersemestral');
+    }
+
     public function test_recipient_mode_subset_only_includes_selected_teachers(): void
     {
         $admin = $this->userWithRole(RoleName::Administrator);
@@ -1379,6 +1575,7 @@ class DeliverableTest extends TestCase
             'completion_criteria' => 'Criterio de la plantilla',
             'reference_url' => 'https://uts.edu.co/referencia.pdf',
             'is_mandatory' => false,
+            'is_intersemester' => true,
             'periodicity_type' => PeriodicityType::Monthly,
             'allowed_evidence_types' => [EvidenceType::Text->value],
             'allowed_file_types' => ['docx'],
@@ -1396,7 +1593,8 @@ class DeliverableTest extends TestCase
             ->set('template_id', $template->id)
             ->assertSet('name', 'Plantilla de informe mensual')
             ->assertSet('max_files', 5)
-            ->assertSet('reference_url', 'https://uts.edu.co/referencia.pdf');
+            ->assertSet('reference_url', 'https://uts.edu.co/referencia.pdf')
+            ->assertSet('is_intersemester', true);
 
         $component->set('template_id', null)
             ->assertSet('reference_url', '')
@@ -1405,6 +1603,7 @@ class DeliverableTest extends TestCase
             ->assertSet('instructions', '')
             ->assertSet('completion_criteria', '')
             ->assertSet('is_mandatory', true)
+            ->assertSet('is_intersemester', false)
             ->assertSet('periodicity_type', PeriodicityType::Single->value)
             ->assertSet('allowed_evidence_types', [])
             ->assertSet('allowed_file_types', [])

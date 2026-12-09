@@ -56,6 +56,14 @@ class TemplateForm extends Component
 
     public bool $is_mandatory = true;
 
+    /**
+     * Segunda revisión de la directora, punto 5 (fase B): mismo patrón que
+     * is_mandatory — valor por defecto que se copia al entregable al
+     * elegir esta plantilla (ver DeliverableForm::updatedTemplateId()),
+     * editable después por entregable.
+     */
+    public bool $is_intersemester = false;
+
     public string $periodicity_type = '';
 
     public array $allowed_evidence_types = [];
@@ -81,6 +89,7 @@ class TemplateForm extends Component
             $this->completion_criteria = (string) $this->template->completion_criteria;
             $this->reference_url = (string) $this->template->reference_url;
             $this->is_mandatory = $this->template->is_mandatory;
+            $this->is_intersemester = $this->template->is_intersemester;
             $this->periodicity_type = $this->template->periodicity_type->value;
             $this->allowed_evidence_types = $this->template->allowed_evidence_types;
             $this->allowed_file_types = $this->template->allowed_file_types ?? [];
@@ -117,6 +126,7 @@ class TemplateForm extends Component
             'completion_criteria' => ['nullable', 'string', 'max:2000'],
             'reference_url' => ['nullable', 'string', 'max:2048', new HttpUrl],
             'is_mandatory' => ['boolean'],
+            'is_intersemester' => ['boolean'],
             'periodicity_type' => ['required', 'in:'.implode(',', array_column(PeriodicityType::cases(), 'value'))],
             'allowed_evidence_types' => ['required', 'array', 'min:1'],
             'allowed_evidence_types.*' => ['in:'.implode(',', array_column(EvidenceType::cases(), 'value'))],

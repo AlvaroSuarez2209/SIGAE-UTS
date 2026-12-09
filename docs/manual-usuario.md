@@ -34,7 +34,11 @@ Coordinación, exclusivamente el Administrador puede:
   de alguien que ya tiene asignaciones o liderazgos vigentes en el
   periodo activo, un aviso te recuerda que ese cambio solo afecta los
   filtros de Coordinación e Informes, nunca su distribución ni sus
-  liderazgos reales.
+  liderazgos reales. Para Docente/Líder también puedes indicar fecha de
+  inicio y fin de la vinculación — opcionales para Planta y los tipos de
+  11M, **obligatorias** (con fin posterior o igual al inicio) para los
+  tipos de 4M, que determinan qué entregables puede recibir ese docente
+  (ver "Distribución" y "Entregables" más abajo).
 - **Auditoría** (menú "Auditoría"): consultar la bitácora de accesos,
   cargas, envíos, revisiones, aprobaciones, devoluciones y cambios
   administrativos, con filtros por usuario, acción y rango de fechas.
@@ -74,7 +78,10 @@ seguimiento. Desde el menú puede acceder a:
   fijar, una sola vez, una fracción adicional de 0,33 (15 min) o 0,66
   (30 min) sobre su total — una vez fijada no se puede cambiar. Si el
   docente no tiene tipo de vinculación definido, la pantalla avisa que
-  el tope no se está validando, pero nunca bloquea el guardado.
+  el tope no se está validando, pero nunca bloquea el guardado. Si es un
+  docente de 4 meses, la pantalla también avisa (sin bloquear) que solo
+  recibirá los entregables de esa actividad cuyas fechas se crucen con
+  su vinculación (ver "Usuarios").
 - **Topes de horas** (menú "Topes de horas"): el tope semanal de cada
   uno de los 5 tipos de vinculación — Planta, Tiempo completo 11M,
   Medio tiempo 11M, Tiempo completo 4M y Medio tiempo 4M ("11M" = de
@@ -92,6 +99,17 @@ seguimiento. Desde el menú puede acceder a:
   (independiente de la distribución). Una plantilla permite reutilizar
   la misma configuración (tipos de evidencia, formatos, criterio de
   cumplimiento) en varios entregables sin volver a escribirla.
+  - **Entrega del intersemestral**: una casilla (también disponible en
+    la plantilla, como valor por defecto) marca un entregable como
+    propio del periodo intersemestral — solo puede llegar a docentes de
+    11 meses (Planta, Tiempo completo 11M, Medio tiempo 11M); a un
+    docente de 4 meses nunca se le asigna, sin importar sus fechas de
+    vinculación. Se identifica con la insignia "Intersemestral" en el
+    listado de entregables y en el detalle que ve el docente y el
+    líder. Para un docente de 4 meses (sin marcar como intersemestral),
+    además solo se le asigna si el rango de fechas del entregable se
+    cruza con su vinculación (ver "Usuarios") — si no se cruza, se
+    excluye en silencio, sin ningún error en pantalla.
   - **Archivo(s) de referencia** (paso "Información general" del
     asistente): además de las instrucciones en texto, se puede adjuntar
     hasta 3 archivos (plantilla, instructivo o formato — máx. 10 MB c/u,

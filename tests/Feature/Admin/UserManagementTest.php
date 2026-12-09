@@ -258,9 +258,12 @@ class UserManagementTest extends TestCase
     /**
      * Cuenta ocurrencias de "(opcional)" en vez de solo su presencia:
      * desde que se agregó el campo de tipo de vinculación (siempre
-     * opcional, incluso para Docente/Líder — ver UserForm::showsEmploymentType()),
-     * el texto nunca desaparece del todo al marcar Docente, solo baja de
-     * 2 (tipo de documento + programa) a 1 (solo vinculación).
+     * opcional, incluso para Docente/Líder — ver UserForm::showsEmploymentType())
+     * y, fase B, sus fechas (opcionales salvo para los tipos de 4 meses —
+     * ver UserForm::employmentTypeRequiresDates()), el texto nunca
+     * desaparece del todo al marcar Docente: sube de 2 (tipo de documento
+     * + programa) a 3 (vinculación + sus dos fechas, mientras no se elija
+     * un tipo de 4 meses).
      */
     public function test_the_optional_hint_reacts_live_to_toggling_teacher_or_leader(): void
     {
@@ -274,11 +277,31 @@ class UserManagementTest extends TestCase
 
         $component->set('selectedRoles', [RoleName::Coordination->value, RoleName::Teacher->value]);
 
-        $this->assertSame(1, substr_count($component->html(), '(opcional)'));
+        $this->assertSame(3, substr_count($component->html(), '(opcional)'));
 
         $component->set('selectedRoles', [RoleName::Coordination->value]);
 
         $this->assertSame(2, substr_count($component->html(), '(opcional)'));
+    }
+
+    /**
+     * Fase B: elegir un tipo de 4 meses quita el "(opcional)" de las dos
+     * fechas de vinculación (se vuelven obligatorias), sin afectar el de
+     * tipo de documento/programa ni el del propio tipo de vinculación.
+     */
+    public function test_the_optional_hint_on_employment_dates_disappears_for_a_four_month_type(): void
+    {
+        $admin = $this->userWithRole(RoleName::Administrator);
+
+        $component = Livewire::actingAs($admin)
+            ->test(UserForm::class)
+            ->set('selectedRoles', [RoleName::Teacher->value]);
+
+        $this->assertSame(3, substr_count($component->html(), '(opcional)'));
+
+        $component->set('employment_type', 'tiempo_completo_4m');
+
+        $this->assertSame(1, substr_count($component->html(), '(opcional)'));
     }
 
     /**

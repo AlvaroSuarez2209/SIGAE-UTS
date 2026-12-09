@@ -28,6 +28,7 @@ class DeliverableFactory extends Factory
             'instructions' => fake()->paragraph(),
             'completion_criteria' => fake()->sentence(),
             'is_mandatory' => true,
+            'is_intersemester' => false,
             'periodicity_type' => PeriodicityType::Single,
             'opens_at' => now(),
             'due_at' => now()->addWeeks(2),

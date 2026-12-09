@@ -235,4 +235,99 @@ class EmploymentTypeTest extends TestCase
 
         $this->assertStringNotContainsString('Sin definir', $html);
     }
+
+    /**
+     * Segunda revisión de la directora, punto 5 (fase B): las fechas de
+     * vinculación son obligatorias SOLO para los tipos de 4 meses — para
+     * los demás (incluido "Sin definir") guardar sin ellas nunca bloquea.
+     */
+    public function test_employment_dates_are_required_only_for_four_month_types(): void
+    {
+        $coordination = $this->userWithRole(RoleName::Coordination);
+        $programUnit = ProgramUnit::factory()->create();
+
+        Livewire::actingAs($coordination)
+            ->test(UserForm::class)
+            ->set('name', 'Docente 4M Sin Fechas')
+            ->set('email', 'cuatromeses@sigae.local')
+            ->set('password', 'Password123!')
+            ->set('selectedRoles', [RoleName::Teacher->value])
+            ->set('document_type', 'CC')
+            ->set('program_unit_id', $programUnit->id)
+            ->set('employment_type', 'tiempo_completo_4m')
+            ->call('save')
+            ->assertHasErrors(['employment_starts_at', 'employment_ends_at']);
+
+        Livewire::actingAs($coordination)
+            ->test(UserForm::class)
+            ->set('name', 'Docente Planta Sin Fechas')
+            ->set('email', 'planta@sigae.local')
+            ->set('password', 'Password123!')
+            ->set('selectedRoles', [RoleName::Teacher->value])
+            ->set('document_type', 'CC')
+            ->set('program_unit_id', $programUnit->id)
+            ->set('employment_type', 'planta')
+            ->call('save')
+            ->assertHasNoErrors();
+    }
+
+    public function test_employment_end_date_must_be_on_or_after_start_date(): void
+    {
+        $coordination = $this->userWithRole(RoleName::Coordination);
+        $programUnit = ProgramUnit::factory()->create();
+
+        Livewire::actingAs($coordination)
+            ->test(UserForm::class)
+            ->set('name', 'Docente 4M Fechas Invertidas')
+            ->set('email', 'fechasinvertidas@sigae.local')
+            ->set('password', 'Password123!')
+            ->set('selectedRoles', [RoleName::Teacher->value])
+            ->set('document_type', 'CC')
+            ->set('program_unit_id', $programUnit->id)
+            ->set('employment_type', 'tiempo_completo_4m')
+            ->set('employment_starts_at', '2026-06-01')
+            ->set('employment_ends_at', '2026-05-01')
+            ->call('save')
+            ->assertHasErrors('employment_ends_at');
+    }
+
+    public function test_employment_dates_are_saved_for_a_four_month_teacher(): void
+    {
+        $coordination = $this->userWithRole(RoleName::Coordination);
+        $programUnit = ProgramUnit::factory()->create();
+
+        Livewire::actingAs($coordination)
+            ->test(UserForm::class)
+            ->set('name', 'Docente 4M Con Fechas')
+            ->set('email', 'confechas@sigae.local')
+            ->set('password', 'Password123!')
+            ->set('selectedRoles', [RoleName::Teacher->value])
+            ->set('document_type', 'CC')
+            ->set('program_unit_id', $programUnit->id)
+            ->set('employment_type', 'tiempo_completo_4m')
+            ->set('employment_starts_at', '2026-02-01')
+            ->set('employment_ends_at', '2026-05-31')
+            ->call('save')
+            ->assertHasNoErrors();
+
+        $teacher = User::where('email', 'confechas@sigae.local')->first();
+        $this->assertSame('2026-02-01', $teacher->employment_starts_at->format('Y-m-d'));
+        $this->assertSame('2026-05-31', $teacher->employment_ends_at->format('Y-m-d'));
+    }
+
+    public function test_the_user_list_shows_the_employment_dates_when_set(): void
+    {
+        $admin = $this->userWithRole(RoleName::Administrator);
+        $this->userWithRole(RoleName::Teacher, [
+            'name' => 'Docente Con Fechas Visibles',
+            'employment_type' => 'tiempo_completo_4m',
+            'employment_starts_at' => '2026-02-01',
+            'employment_ends_at' => '2026-05-31',
+        ]);
+
+        Livewire::actingAs($admin)
+            ->test(UserIndex::class)
+            ->assertSee('1 feb 2026')
+            ->assertSee('31 may 2026');
+    }
 }
