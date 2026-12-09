@@ -12,7 +12,7 @@
                 <div class="min-w-[180px]">
                     <span class="field-label">{{ $labels[$limit->employment_type] ?? $limit->employment_type }}</span>
                     <p class="field-help">
-                        {{ $limit->duration_months ? "Duración: {$limit->duration_months} ".($limit->duration_months === 1 ? 'mes' : 'meses') : 'Sin duración fija' }}
+                        {{ $limit->vigencia ?? 'Sin vigencia definida' }}
                     </p>
                 </div>
                 <div class="flex-1">

@@ -14,8 +14,8 @@ use Livewire\Livewire;
 use Tests\TestCase;
 
 /**
- * Revisión de la directora: tipo de vinculación (planta, tiempo_completo,
- * medio_tiempo_1m, medio_tiempo_4m) — visible y editable solo para
+ * Revisión de la directora: tipo de vinculación (planta, tiempo_completo_11m,
+ * medio_tiempo_11m, tiempo_completo_4m, medio_tiempo_4m) — visible y editable solo para
  * Docente/Líder, nunca obligatorio, "Sin definir" cuando no tiene valor.
  */
 class EmploymentTypeTest extends TestCase
@@ -94,11 +94,11 @@ class EmploymentTypeTest extends TestCase
             ->set('selectedRoles', [RoleName::Teacher->value])
             ->set('document_type', 'CC')
             ->set('program_unit_id', $programUnit->id)
-            ->set('employment_type', 'tiempo_completo')
+            ->set('employment_type', 'tiempo_completo_11m')
             ->call('save')
             ->assertHasNoErrors();
 
-        $this->assertSame('tiempo_completo', User::where('email', 'vinculacion@sigae.local')->first()->employment_type);
+        $this->assertSame('tiempo_completo_11m', User::where('email', 'vinculacion@sigae.local')->first()->employment_type);
     }
 
     /**

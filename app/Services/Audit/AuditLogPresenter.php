@@ -59,7 +59,7 @@ class AuditLogPresenter
     ];
 
     /**
-     * Los 14 modelos que usan el trait `Auditable` hoy
+     * Los modelos que usan el trait `Auditable` hoy
      * (`grep -rl Auditable app/Models`), indexados por `class_basename()`
      * — es justo lo que guarda `auditable_type` truncado por Eloquent.
      */
@@ -78,6 +78,7 @@ class AuditLogPresenter
         'Review' => 'Revisión',
         'Subcomponent' => 'Subcomponente',
         'TeacherAssignment' => 'Asignación docente',
+        'TeacherPeriodExtraMinutes' => 'Fracción adicional de horas',
         'User' => 'Usuario',
     ];
 
@@ -98,6 +99,8 @@ class AuditLogPresenter
         'employment_type' => 'Tipo de vinculación',
         'weekly_hour_limit' => 'Tope semanal de horas',
         'duration_months' => 'Duración (meses)',
+        'vigencia' => 'Vigencia',
+        'extra_minutes' => 'Fracción adicional (minutos)',
         'logo_path' => 'Logo',
         'description' => 'Descripción',
         'instructions' => 'Instrucciones',
@@ -180,6 +183,7 @@ class AuditLogPresenter
      */
     private const FEMININE_MODELS = [
         'Activity', 'DeliverableTemplate', 'Evidence', 'InstitutionSettings', 'Review', 'TeacherAssignment',
+        'TeacherPeriodExtraMinutes',
     ];
 
     /**

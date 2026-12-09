@@ -11,10 +11,11 @@ use Livewire\Component;
 
 /**
  * Pantalla sencilla para editar los topes semanales de horas por tipo de
- * vinculación — accesible a Administrador y Coordinación. Los 4 tipos de
+ * vinculación — accesible a Administrador y Coordinación. Los 5 tipos de
  * vinculación son un conjunto fijo (ver migración
- * 2026_11_06_000003_create_employment_type_hour_limits_table), así que
- * esta pantalla solo edita filas existentes: nunca crea ni borra ninguna.
+ * 2026_11_06_000003_create_employment_type_hour_limits_table, ampliada en
+ * 2026_12_08_000002 con Tiempo completo 4M), así que esta pantalla solo
+ * edita filas existentes: nunca crea ni borra ninguna.
  */
 #[Layout('layouts.app')]
 #[Title('Topes de horas por vinculación')]

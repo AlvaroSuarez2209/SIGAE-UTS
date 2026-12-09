@@ -67,8 +67,23 @@ seguimiento. Desde el menú puede acceder a:
   Todo se activa/desactiva, nunca se borra, para no alterar el
   histórico de periodos ya cerrados.
 - **Distribución**: registrar qué actividad tiene asignada cada docente
-  en cada periodo, con sus horas (informativas — no determinan la
-  cantidad de entregables).
+  en cada periodo, con sus horas en **horas académicas de 45 minutos**
+  (no determinan la cantidad de entregables, pero sí se validan contra
+  el tope semanal del tipo de vinculación del docente, ver abajo). Al
+  final de la distribución semanal de un docente en un periodo se puede
+  fijar, una sola vez, una fracción adicional de 0,33 (15 min) o 0,66
+  (30 min) sobre su total — una vez fijada no se puede cambiar. Si el
+  docente no tiene tipo de vinculación definido, la pantalla avisa que
+  el tope no se está validando, pero nunca bloquea el guardado.
+- **Topes de horas** (menú "Topes de horas"): el tope semanal de cada
+  uno de los 5 tipos de vinculación — Planta, Tiempo completo 11M,
+  Medio tiempo 11M, Tiempo completo 4M y Medio tiempo 4M ("11M" = de
+  febrero a diciembre; "4M" = 4 meses por semestre, según las fechas de
+  vinculación del docente) — editable por Administrador y Coordinación.
+  Planta/Tiempo completo (11M y 4M) topan en 40 horas de 60 min por
+  semana (2.400 min); Medio tiempo (11M y 4M) en 20 horas de 60 min
+  (1.200 min). El tipo de vinculación de cada docente se asigna desde
+  Usuarios.
 - **Líderes**: asignar uno o varios líderes a una actividad puntual o a
   todo un programa, con fecha de inicio y fin de su vigencia.
 - **Entregables** y **Plantillas de entregables**: crear entregables

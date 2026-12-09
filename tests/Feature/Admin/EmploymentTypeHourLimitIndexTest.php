@@ -16,8 +16,9 @@ use Tests\TestCase;
 /**
  * Revisión de la directora: pantalla para editar los topes semanales de
  * horas por tipo de vinculación — accesible a Administrador y
- * Coordinación, nunca crea ni borra filas (los 4 tipos son fijos, ver
- * migración 2026_11_06_000003_create_employment_type_hour_limits_table).
+ * Coordinación, nunca crea ni borra filas (los 5 tipos son fijos, ver
+ * migración 2026_11_06_000003_create_employment_type_hour_limits_table,
+ * ampliada en 2026_12_08_000002 con Tiempo completo 4M).
  */
 class EmploymentTypeHourLimitIndexTest extends TestCase
 {
@@ -38,15 +39,36 @@ class EmploymentTypeHourLimitIndexTest extends TestCase
         return $user;
     }
 
-    public function test_the_migration_seeds_the_four_provisional_limits(): void
+    public function test_the_migrations_seed_the_five_hour_limits_with_their_vigencia(): void
     {
         $this->assertSame(40, EmploymentTypeHourLimit::where('employment_type', 'planta')->value('weekly_hour_limit'));
-        $this->assertSame(40, EmploymentTypeHourLimit::where('employment_type', 'tiempo_completo')->value('weekly_hour_limit'));
-        $this->assertSame(20, EmploymentTypeHourLimit::where('employment_type', 'medio_tiempo_1m')->value('weekly_hour_limit'));
+        $this->assertSame(40, EmploymentTypeHourLimit::where('employment_type', 'tiempo_completo_11m')->value('weekly_hour_limit'));
+        $this->assertSame(20, EmploymentTypeHourLimit::where('employment_type', 'medio_tiempo_11m')->value('weekly_hour_limit'));
+        $this->assertSame(40, EmploymentTypeHourLimit::where('employment_type', 'tiempo_completo_4m')->value('weekly_hour_limit'));
         $this->assertSame(20, EmploymentTypeHourLimit::where('employment_type', 'medio_tiempo_4m')->value('weekly_hour_limit'));
-        $this->assertNull(EmploymentTypeHourLimit::where('employment_type', 'planta')->value('duration_months'));
-        $this->assertSame(1, EmploymentTypeHourLimit::where('employment_type', 'medio_tiempo_1m')->value('duration_months'));
-        $this->assertSame(4, EmploymentTypeHourLimit::where('employment_type', 'medio_tiempo_4m')->value('duration_months'));
+
+        $this->assertSame('Continua durante todo el año', EmploymentTypeHourLimit::where('employment_type', 'planta')->value('vigencia'));
+        $this->assertSame('De febrero a diciembre', EmploymentTypeHourLimit::where('employment_type', 'tiempo_completo_11m')->value('vigencia'));
+        $this->assertSame('De febrero a diciembre', EmploymentTypeHourLimit::where('employment_type', 'medio_tiempo_11m')->value('vigencia'));
+        $this->assertSame('4 meses por semestre, según fechas', EmploymentTypeHourLimit::where('employment_type', 'tiempo_completo_4m')->value('vigencia'));
+        $this->assertSame('4 meses por semestre, según fechas', EmploymentTypeHourLimit::where('employment_type', 'medio_tiempo_4m')->value('vigencia'));
+
+        $this->assertSame(5, EmploymentTypeHourLimit::count());
+    }
+
+    /**
+     * Segunda revisión de la directora, punto 5: los valores viejos
+     * (tiempo_completo, medio_tiempo_1m) nunca deben quedar en la base
+     * tras la migración de datos — ni en users ni en la tabla de topes.
+     */
+    public function test_the_data_migration_converts_the_old_employment_type_values(): void
+    {
+        $this->assertSame(0, EmploymentTypeHourLimit::where('employment_type', 'tiempo_completo')->count());
+        $this->assertSame(0, EmploymentTypeHourLimit::where('employment_type', 'medio_tiempo_1m')->count());
+
+        $teacher = $this->userWithRole(RoleName::Teacher);
+        $teacher->update(['employment_type' => 'tiempo_completo_11m']);
+        $this->assertSame('tiempo_completo_11m', $teacher->fresh()->employment_type);
     }
 
     public function test_administrator_can_view_the_screen(): void
@@ -133,7 +155,7 @@ class EmploymentTypeHourLimitIndexTest extends TestCase
     public function test_coordination_can_update_a_limit(): void
     {
         $coordination = $this->userWithRole(RoleName::Coordination);
-        $limit = EmploymentTypeHourLimit::where('employment_type', 'medio_tiempo_1m')->first();
+        $limit = EmploymentTypeHourLimit::where('employment_type', 'medio_tiempo_11m')->first();
 
         Livewire::actingAs($coordination)
             ->test(EmploymentTypeHourLimitIndex::class)

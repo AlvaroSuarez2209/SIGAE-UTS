@@ -9,7 +9,9 @@ use App\Models\Activity;
 use App\Models\EmploymentTypeHourLimit;
 use App\Models\ProgramUnit;
 use App\Models\TeacherAssignment;
+use App\Models\TeacherPeriodExtraMinutes;
 use App\Models\User;
+use App\Services\Distribution\HourBudget;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Url;
@@ -51,6 +53,23 @@ class AssignmentForm extends Component
     public bool $periodLocked = false;
 
     /**
+     * Segunda revisión de la directora, punto 5: la fracción adicional
+     * (0/15/30 min) es por docente+periodo, no por esta asignación — se
+     * sincroniza con updatedUserId()/updatedAcademicPeriodId() cada vez
+     * que cualquiera de los dos cambia, nunca con el guardado normal de
+     * save(). '' significa "aún no se puede saber" (falta elegir docente
+     * o periodo), nunca se envía así al validar.
+     */
+    public string $extraMinutes = '';
+
+    /**
+     * true si ya existe una fila en teacher_period_extra_minutes para
+     * este docente+periodo — la fracción solo se fija una vez, ver
+     * saveExtraMinutes().
+     */
+    public bool $extraMinutesAlreadySet = false;
+
+    /**
      * Revisión de la directora: advertencia en vivo (nunca bloqueante,
      * ver save()) — "Docente sin tipo de vinculación" no es un error de
      * este formulario, es un dato que falta en Usuarios.
@@ -79,6 +98,74 @@ class AssignmentForm extends Component
             $this->notes = (string) $this->assignment->notes;
             $this->periodLocked = in_array($this->assignment->academicPeriod->status->value, ['closed', 'archived']);
         }
+
+        $this->syncExtraMinutes();
+    }
+
+    public function updatedUserId(): void
+    {
+        $this->syncExtraMinutes();
+    }
+
+    public function updatedAcademicPeriodId(): void
+    {
+        $this->syncExtraMinutes();
+    }
+
+    private function syncExtraMinutes(): void
+    {
+        if (! $this->user_id || ! $this->academic_period_id) {
+            $this->extraMinutes = '';
+            $this->extraMinutesAlreadySet = false;
+
+            return;
+        }
+
+        $existing = TeacherPeriodExtraMinutes::where('user_id', $this->user_id)
+            ->where('academic_period_id', $this->academic_period_id)
+            ->value('extra_minutes');
+
+        $this->extraMinutesAlreadySet = $existing !== null;
+        $this->extraMinutes = $existing !== null ? (string) $existing : '0';
+    }
+
+    /**
+     * Acción independiente de save(): fija la fracción adicional del
+     * docente+periodo UNA sola vez — si ya existe una fila, se rechaza en
+     * vez de sobrescribirla (ver docblock de $extraMinutesAlreadySet).
+     */
+    public function saveExtraMinutes(): void
+    {
+        if ($this->periodLocked) {
+            $this->addError('extraMinutes', 'Este periodo está cerrado y no admite modificaciones ordinarias.');
+
+            return;
+        }
+
+        $this->validate([
+            'user_id' => ['required', 'exists:users,id'],
+            'academic_period_id' => [
+                'required',
+                Rule::exists('academic_periods', 'id')->whereIn('status', ['planning', 'active']),
+            ],
+            'extraMinutes' => ['required', Rule::in(array_map('strval', HourBudget::VALID_EXTRA_MINUTES))],
+        ]);
+
+        if ($this->extraMinutesAlreadySet) {
+            $this->addError('extraMinutes', 'La fracción adicional de este docente en este periodo ya fue fijada y no se puede cambiar.');
+
+            return;
+        }
+
+        TeacherPeriodExtraMinutes::create([
+            'user_id' => $this->user_id,
+            'academic_period_id' => $this->academic_period_id,
+            'extra_minutes' => (int) $this->extraMinutes,
+        ]);
+
+        $this->extraMinutesAlreadySet = true;
+
+        session()->flash('status', 'Fracción adicional fijada correctamente.');
     }
 
     public function save(): void
@@ -97,7 +184,11 @@ class AssignmentForm extends Component
             ],
             'activity_id' => ['required', 'exists:activities,id'],
             'program_unit_id' => ['required', 'exists:program_units,id'],
-            'assigned_hours' => ['required', 'numeric', 'min:0.5', 'max:60'],
+            // Segunda revisión de la directora, punto 5: horas académicas
+            // (45 min) ENTERAS — ya no "40.5", la fracción adicional vive
+            // aparte, una sola vez por docente+periodo (ver
+            // saveExtraMinutes()), nunca por actividad.
+            'assigned_hours' => ['required', 'integer', 'min:1', 'max:60'],
             'notes' => ['nullable', 'string', 'max:1000'],
         ], [
             'academic_period_id.exists' => 'El periodo seleccionado no admite nuevas asignaciones (está cerrado o archivado).',
@@ -119,10 +210,13 @@ class AssignmentForm extends Component
             return;
         }
 
-        // Revisión de la directora: tope semanal de horas por tipo de
-        // vinculación — suma TODAS las asignaciones del docente en el
-        // periodo (no solo las de esta actividad), excluyendo la que se
-        // está editando. Sin vinculación definida, nunca se bloquea (ver
+        // Segunda revisión de la directora, punto 5: tope semanal de horas
+        // por tipo de vinculación, en MINUTOS — suma todas las asignaciones
+        // del docente en el periodo (no solo las de esta actividad,
+        // excluyendo la que se está editando) más su fracción adicional
+        // fija (ver App\Models\TeacherPeriodExtraMinutes), contra el tope
+        // de EmploymentTypeHourLimit convertido a minutos. Llegar justo al
+        // tope se acepta; sin vinculación definida, nunca se bloquea (ver
         // selectedTeacherHasNoEmploymentType(), que muestra la advertencia
         // en la vista en vez de un error).
         $teacher = User::find($data['user_id']);
@@ -131,19 +225,24 @@ class AssignmentForm extends Component
             $limit = EmploymentTypeHourLimit::where('employment_type', $teacher->employment_type)->value('weekly_hour_limit');
 
             if ($limit !== null) {
-                $existingHours = (float) TeacherAssignment::query()
+                $existingAcademicHours = (int) TeacherAssignment::query()
                     ->where('user_id', $data['user_id'])
                     ->where('academic_period_id', $data['academic_period_id'])
                     ->when($this->assignment, fn ($query) => $query->whereKeyNot($this->assignment->id))
                     ->sum('assigned_hours');
 
-                $totalHours = $existingHours + (float) $data['assigned_hours'];
+                $extraMinutes = (int) (TeacherPeriodExtraMinutes::where('user_id', $data['user_id'])
+                    ->where('academic_period_id', $data['academic_period_id'])
+                    ->value('extra_minutes') ?? 0);
 
-                if ($totalHours > $limit) {
-                    $available = max(0, $limit - $existingHours);
+                $totalMinutes = HourBudget::academicHoursToMinutes($existingAcademicHours + (int) $data['assigned_hours'], $extraMinutes);
+                $limitMinutes = HourBudget::weeklyLimitMinutes($limit);
+
+                if ($totalMinutes > $limitMinutes) {
+                    $excess = HourBudget::exceedsBy($totalMinutes, $limitMinutes);
                     $employmentTypeLabel = EmploymentType::from($teacher->employment_type)->label();
 
-                    $this->addError('assigned_hours', 'Este docente ya tiene '.$this->formatHours($existingHours)." hora(s) asignada(s) en este periodo; su tope semanal como {$employmentTypeLabel} es de {$limit} hora(s) (disponibles: ".$this->formatHours($available).').');
+                    $this->addError('assigned_hours', "Supera el tope de {$employmentTypeLabel} ({$limitMinutes} min) por {$excess} minuto(s).");
 
                     return;
                 }
@@ -162,12 +261,28 @@ class AssignmentForm extends Component
     }
 
     /**
-     * Mismo criterio que mount() para $assigned_hours: nunca "40.0", solo
-     * "40" (o "37.5" si de verdad tiene decimales).
+     * Acumulado informativo del semestre (17 semanas, ver
+     * HourBudget::SEMESTER_WEEKS) — suma TODAS las asignaciones del
+     * docente en el periodo seleccionado (sin excluir esta ni incluir la
+     * fracción adicional en el total mostrado por separado), para que
+     * Coordinación vea de un vistazo a cuánto equivale la semana en el
+     * semestre completo. Null si falta elegir docente o periodo.
      */
-    private function formatHours(float $hours): string
+    public function semesterAccumulatedLabel(): ?string
     {
-        return rtrim(rtrim(number_format($hours, 2, '.', ''), '0'), '.');
+        if (! $this->user_id || ! $this->academic_period_id) {
+            return null;
+        }
+
+        $weeklyAcademicHours = (int) TeacherAssignment::query()
+            ->where('user_id', $this->user_id)
+            ->where('academic_period_id', $this->academic_period_id)
+            ->when($this->assignment, fn ($query) => $query->whereKeyNot($this->assignment->id))
+            ->sum('assigned_hours');
+
+        $weeklyMinutes = HourBudget::academicHoursToMinutes($weeklyAcademicHours);
+
+        return HourBudget::describeMinutes(HourBudget::semesterMinutes($weeklyMinutes));
     }
 
     public function render()

@@ -386,15 +386,15 @@ class AuditLogTest extends TestCase
     {
         $user = User::factory()->create(['employment_type' => 'planta']);
 
-        $user->update(['employment_type' => 'medio_tiempo_1m']);
+        $user->update(['employment_type' => 'medio_tiempo_11m']);
 
         $log = AuditLog::where('action', 'updated')->where('auditable_type', User::class)->where('auditable_id', $user->id)->latest('id')->first();
 
         $this->assertNotNull($log);
         $this->assertEquals('planta', $log->metadata['previous']['employment_type']);
-        $this->assertEquals('medio_tiempo_1m', $log->metadata['changes']['employment_type']);
+        $this->assertEquals('medio_tiempo_11m', $log->metadata['changes']['employment_type']);
         $this->assertEquals(
-            'Tipo de vinculación cambió de Planta a Medio tiempo 1M',
+            'Tipo de vinculación cambió de Planta a Medio tiempo 11M',
             AuditLogPresenter::describeChanges($log)
         );
     }

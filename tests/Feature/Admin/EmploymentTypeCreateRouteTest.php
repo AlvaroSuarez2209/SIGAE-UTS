@@ -86,13 +86,13 @@ class EmploymentTypeCreateRouteTest extends TestCase
             ->set('selectedRoles', [RoleName::Teacher->value])
             ->set('document_type', 'CC')
             ->set('program_unit_id', $programUnit->id)
-            ->set('employment_type', 'medio_tiempo_1m')
+            ->set('employment_type', 'medio_tiempo_11m')
             ->call('save')
             ->assertHasNoErrors();
 
         $this->assertDatabaseHas('users', [
             'email' => 'creado.con.vinculacion@sigae.local',
-            'employment_type' => 'medio_tiempo_1m',
+            'employment_type' => 'medio_tiempo_11m',
         ]);
     }
 

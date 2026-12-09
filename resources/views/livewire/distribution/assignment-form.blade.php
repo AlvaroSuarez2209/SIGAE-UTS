@@ -24,7 +24,7 @@
 
         <div>
             <label class="field-label">Periodo académico</label>
-            <select wire:model="academic_period_id" class="field-input" @if ($periodLocked) disabled @endif>
+            <select wire:model.live="academic_period_id" class="field-input" @if ($periodLocked) disabled @endif>
                 <option value="">Selecciona un periodo</option>
                 @foreach ($periods as $period)
                     <option value="{{ $period->id }}">{{ $period->name }} ({{ $period->status->label() }})</option>
@@ -54,8 +54,8 @@
         </div>
 
         <div>
-            <label class="field-label">Horas asignadas</label>
-            <input type="number" step="0.5" wire:model="assigned_hours" class="field-input" @if ($periodLocked) disabled @endif>
+            <label class="field-label">Horas académicas <span class="font-normal text-text-secondary">(de 45 min)</span></label>
+            <input type="number" step="1" min="1" wire:model="assigned_hours" class="field-input" @if ($periodLocked) disabled @endif>
             <p class="field-help">
                 Las horas son solo información de dedicación: no determinan la cantidad de entregables.
             </p>
@@ -63,6 +63,10 @@
                 <p class="field-help flex items-center gap-1.5 text-status-warning">
                     <x-icon name="alert-circle" class="h-3.5 w-3.5 shrink-0" />
                     Docente sin tipo de vinculación: no se validó el tope de horas.
+                </p>
+            @elseif ($this->semesterAccumulatedLabel())
+                <p class="field-help">
+                    Acumulado del semestre (17 semanas): {{ $this->semesterAccumulatedLabel() }}.
                 </p>
             @endif
             @error('assigned_hours') <p class="field-error">{{ $message }}</p> @enderror
@@ -86,4 +90,48 @@
             </a>
         </div>
     </form>
+
+    @if ($user_id && $academic_period_id)
+        {{--
+            Segunda revisión de la directora, punto 5: fracción adicional
+            sobre el total del docente en el periodo — independiente del
+            guardado de arriba, se fija una sola vez (ver
+            AssignmentForm::saveExtraMinutes()).
+        --}}
+        <div class="card mt-6 space-y-3 p-6">
+            <h2 class="form-section-title">Fracción adicional del periodo</h2>
+            <p class="field-help">
+                Al final de la distribución semanal de este docente en este periodo, puedes agregar una única fracción sobre el total: 0,33 (15 min) o 0,66 (30 min). Se fija una sola vez.
+            </p>
+            <div class="flex items-end gap-3">
+                <div>
+                    <label class="field-label" for="extraMinutes">Fracción</label>
+                    <select id="extraMinutes" wire:model="extraMinutes" class="field-input" @if ($periodLocked || $extraMinutesAlreadySet) disabled @endif>
+                        <option value="0">Sin fracción</option>
+                        <option value="15">0,33 (15 min)</option>
+                        <option value="30">0,66 (30 min)</option>
+                    </select>
+                    @error('extraMinutes') <p class="field-error">{{ $message }}</p> @enderror
+                </div>
+                @unless ($periodLocked || $extraMinutesAlreadySet)
+                    <button
+                        type="button"
+                        wire:click="saveExtraMinutes"
+                        wire:loading.attr="disabled"
+                        wire:target="saveExtraMinutes"
+                        class="btn-secondary"
+                    >
+                        <span wire:loading.remove wire:target="saveExtraMinutes">Fijar fracción</span>
+                        <span wire:loading wire:target="saveExtraMinutes">Guardando...</span>
+                    </button>
+                @endunless
+            </div>
+            @if ($extraMinutesAlreadySet)
+                <p class="field-help flex items-center gap-1.5">
+                    <x-icon name="check-circle" class="h-3.5 w-3.5 shrink-0" />
+                    Ya fijada para este docente en este periodo — no se puede cambiar.
+                </p>
+            @endif
+        </div>
+    @endif
 </div>

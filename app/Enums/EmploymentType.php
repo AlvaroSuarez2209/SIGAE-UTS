@@ -7,21 +7,47 @@ namespace App\Enums;
  * siendo una columna de texto plano, nunca cast a este enum, mismo
  * criterio que App\Enums\DocumentType (ver su docblock): el resto del
  * código (AssignmentForm, la importación) compara el valor crudo tal cual.
+ *
+ * Segunda revisión de la directora, punto 5: los 4 valores originales
+ * (tiempo_completo, medio_tiempo_1m) tenían un error de nomenclatura —
+ * "1M" quería decir "11M" (de febrero a diciembre, no "1 mes"). Se
+ * renombran a *_11m y se agrega un quinto valor, tiempo_completo_4m, que
+ * antes no existía (solo había medio_tiempo_4m). Ver la migración de
+ * datos 2026_12_08_000002 para la conversión de los valores ya guardados.
  */
 enum EmploymentType: string
 {
     case Planta = 'planta';
-    case TiempoCompleto = 'tiempo_completo';
-    case MedioTiempo1M = 'medio_tiempo_1m';
+    case TiempoCompleto11M = 'tiempo_completo_11m';
+    case MedioTiempo11M = 'medio_tiempo_11m';
+    case TiempoCompleto4M = 'tiempo_completo_4m';
     case MedioTiempo4M = 'medio_tiempo_4m';
 
     public function label(): string
     {
         return match ($this) {
             self::Planta => 'Planta',
-            self::TiempoCompleto => 'Tiempo completo',
-            self::MedioTiempo1M => 'Medio tiempo 1M',
+            self::TiempoCompleto11M => 'Tiempo completo 11M',
+            self::MedioTiempo11M => 'Medio tiempo 11M',
+            self::TiempoCompleto4M => 'Tiempo completo 4M',
             self::MedioTiempo4M => 'Medio tiempo 4M',
+        };
+    }
+
+    /**
+     * Vigencia dicha por la directora para cada tipo — puramente
+     * descriptiva, nunca usada para validar fechas (eso es el punto B,
+     * fase aparte). Los 11M (Planta incluida) se consideran continuos o
+     * de febrero a diciembre; los 4M dependen de las fechas reales de
+     * vinculación de cada docente (ver users.employment_starts_at/
+     * employment_ends_at, fase B).
+     */
+    public function vigenciaDescription(): string
+    {
+        return match ($this) {
+            self::Planta => 'Continua durante todo el año',
+            self::TiempoCompleto11M, self::MedioTiempo11M => 'De febrero a diciembre',
+            self::TiempoCompleto4M, self::MedioTiempo4M => '4 meses por semestre, según fechas',
         };
     }
 }

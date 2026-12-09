@@ -12,14 +12,13 @@ class EmploymentTypeHourLimit extends Model
     protected $fillable = [
         'employment_type',
         'weekly_hour_limit',
-        'duration_months',
+        'vigencia',
     ];
 
     protected function casts(): array
     {
         return [
             'weekly_hour_limit' => 'integer',
-            'duration_months' => 'integer',
         ];
     }
 }

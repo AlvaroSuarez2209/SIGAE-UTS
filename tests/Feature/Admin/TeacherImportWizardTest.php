@@ -197,7 +197,7 @@ class TeacherImportWizardTest extends TestCase
         ProgramUnit::factory()->create(['name' => 'Ingeniería de Sistemas']);
 
         $file = $this->csvWithEmploymentType([
-            ['CC', '1', 'Docente Con Vinculación', 'convinculacion@uts.edu.co', 'Ingeniería de Sistemas', 'Docente', 'Activo', 'Medio tiempo 1M'],
+            ['CC', '1', 'Docente Con Vinculación', 'convinculacion@uts.edu.co', 'Ingeniería de Sistemas', 'Docente', 'Activo', 'Medio tiempo 11M'],
         ]);
 
         Livewire::actingAs($coordination)
@@ -208,7 +208,7 @@ class TeacherImportWizardTest extends TestCase
             ->assertSet('summary.created', 1)
             ->assertSet('summary.rejected', 0);
 
-        $this->assertSame('medio_tiempo_1m', User::where('email', 'convinculacion@uts.edu.co')->first()->employment_type);
+        $this->assertSame('medio_tiempo_11m', User::where('email', 'convinculacion@uts.edu.co')->first()->employment_type);
     }
 
     public function test_an_invalid_employment_type_is_rejected_with_a_clear_message(): void

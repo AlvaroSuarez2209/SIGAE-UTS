@@ -80,6 +80,7 @@ administradores, auditores) y su referencia institucional.
 | `document_number` | string | sí | `null` | Único; cédula u otro identificador institucional |
 | `document_type` | string | sí | `null` | **Agregada 2026-10-05.** Código crudo (`CC`, `CE`, `TI`, `PA` — los mismos 4 que acepta la importación masiva, ver `App\Services\TeacherImport\TeacherImportService::DOCUMENT_TYPES`). Deliberadamente **sin** cast a `App\Enums\DocumentType` (ese enum es solo la etiqueta legible, reutilizada en `UserForm`/"Mi perfil"/`AuditLogPresenter`): un cast a enum rompería la comparación cruda que hace `TeacherImportService::resolveAction()` contra el valor del archivo importado |
 | `program_unit_id` | bigint | sí | `null` | **Agregada 2026-10-05.** FK a `program_units`, `nullOnDelete`. Programa de adscripción informativo del docente/líder — independiente de `teacher_assignments`/`leaderships` reales; cambiarlo solo afecta los filtros de Coordinación e Informes |
+| `employment_type` | string | sí | `null` | **Agregada 2026-11-06, valores renombrados 2026-12-08 (segunda revisión de la directora, punto 5).** Uno de los 5 valores de `App\Enums\EmploymentType`: `planta`, `tiempo_completo_11m`, `medio_tiempo_11m`, `tiempo_completo_4m`, `medio_tiempo_4m` — nunca obligatorio, "Sin definir" cuando es `null`. Sin cast a enum, mismo criterio que `document_type` (ver arriba). Usado por `AssignmentForm` para validar el tope semanal de horas (ver `employment_type_hour_limits`) |
 | `email` | string | no | — | Único; usado para login |
 | `email_verified_at` | timestamp | sí | `null` | No usado activamente (no hay verificación de correo en el MVP) |
 | `password` | string | no | — | Hash bcrypt (cast `hashed` de Laravel) |
@@ -192,9 +193,11 @@ excepcionalmente `closed → active` (reapertura, auditada — ver
 ### `teacher_assignments`
 
 Asignación de una actividad a un docente dentro de un periodo, con sus
-horas. **Las horas son puramente informativas** (columna `assigned_hours`):
-ninguna regla del sistema las usa para calcular avance ni cantidad de
-entregables.
+horas. **Las horas no determinan avance ni cantidad de entregables** —
+eso sigue siendo puramente informativo — pero sí se usan, desde la
+segunda revisión de la directora (punto 5), para validar el tope
+semanal de horas por tipo de vinculación del docente (ver
+`employment_type_hour_limits` y `App\Services\Distribution\HourBudget`).
 
 | Columna | Tipo | Nulo | Default | Notas |
 |---|---|---|---|---|
@@ -203,7 +206,7 @@ entregables.
 | `academic_period_id` | bigint | no | — | FK, `restrictOnDelete` |
 | `activity_id` | bigint | no | — | FK, `restrictOnDelete` |
 | `program_unit_id` | bigint | no | — | FK, `restrictOnDelete` |
-| `assigned_hours` | decimal(5,2) | no | — | Informativo únicamente |
+| `assigned_hours` | decimal(5,2) | no | — | **Horas académicas de 45 min** (no horas de 60 min) desde el punto 5 — el valor numérico no cambió al reinterpretar la unidad, solo lo que representa. Entero en la práctica (el formulario ya no acepta decimales), la columna sigue siendo decimal por compatibilidad con filas antiguas |
 | `notes` | text | sí | `null` | |
 | `created_at`, `updated_at` | timestamp | — | — | |
 
@@ -214,6 +217,42 @@ actividades y que una actividad tenga varios docentes.
 **Índice de rendimiento** (agregado 2026-09-25): `(academic_period_id,
 program_unit_id, activity_id)` — usado por `Dashboard::leaderPanel()`,
 que filtra por estas 3 columnas sin tocar `user_id`.
+
+### `employment_type_hour_limits`
+
+**Agregada 2026-11-06, ampliada 2026-12-08 (segunda revisión de la
+directora, punto 5).** Conjunto FIJO de 5 filas (una por cada
+`App\Enums\EmploymentType`) — la pantalla "Topes de horas" solo edita,
+nunca crea ni borra ninguna.
+
+| Columna | Tipo | Nulo | Default | Notas |
+|---|---|---|---|---|
+| `id` | bigint | no | autoincremental | PK |
+| `employment_type` | string | no | — | Único; uno de los 5 valores de `App\Enums\EmploymentType` |
+| `weekly_hour_limit` | unsigned int | no | — | Tope semanal en horas de 60 min (40 para Planta/Tiempo completo 11M/Tiempo completo 4M; 20 para Medio tiempo 11M/Medio tiempo 4M) — `App\Services\Distribution\HourBudget::weeklyLimitMinutes()` lo convierte a minutos para compararlo contra las horas académicas (45 min) de `teacher_assignments.assigned_hours` |
+| `vigencia` | string | sí | `null` | **Reemplaza a `duration_months` (quitada 2026-12-08).** Texto libre con la vigencia de cada tipo tal como la describió la directora (ej. "De febrero a diciembre", "4 meses por semestre, según fechas") — puramente descriptivo, nunca se usa para validar fechas |
+| `created_at`, `updated_at` | timestamp | — | — | |
+
+### `teacher_period_extra_minutes`
+
+**Agregada 2026-12-08 (segunda revisión de la directora, punto 5).** La
+fracción adicional (15 o 30 minutos) que Coordinación fija, una sola vez,
+sobre el total semanal de horas de un docente en un periodo — al final
+de la distribución semanal, independiente de cada `teacher_assignment`
+individual. Sin fila para un docente+periodo equivale a 0 minutos
+extra.
+
+| Columna | Tipo | Nulo | Default | Notas |
+|---|---|---|---|---|
+| `id` | bigint | no | autoincremental | PK |
+| `user_id` | bigint | no | — | FK `users` (docente), `cascadeOnDelete` |
+| `academic_period_id` | bigint | no | — | FK, `cascadeOnDelete` |
+| `extra_minutes` | unsigned smallint | no | — | Uno de `[0, 15, 30]` (0,33 = 15 min, 0,66 = 30 min) — validado en PHP (`App\Livewire\Distribution\AssignmentForm::saveExtraMinutes()`), sin `CHECK` en la base de datos |
+| `created_at`, `updated_at` | timestamp | — | — | |
+
+Única `(user_id, academic_period_id)` — una sola fracción por
+docente+periodo, y se fija una única vez: no hay ninguna acción en la
+interfaz para editarla o borrarla después de creada.
 
 ### `leaderships`
 
