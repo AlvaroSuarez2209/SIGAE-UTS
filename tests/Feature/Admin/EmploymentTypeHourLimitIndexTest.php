@@ -138,6 +138,58 @@ class EmploymentTypeHourLimitIndexTest extends TestCase
         $this->actingAs($teacher)->get('/dashboard')->assertDontSee('Topes de horas');
     }
 
+    public function test_the_rows_are_sorted_in_the_fixed_employment_type_order_not_alphabetically(): void
+    {
+        $admin = $this->userWithRole(RoleName::Administrator);
+
+        $limits = Livewire::actingAs($admin)
+            ->test(EmploymentTypeHourLimitIndex::class)
+            ->viewData('limits');
+
+        $this->assertSame(
+            ['planta', 'tiempo_completo_11m', 'medio_tiempo_11m', 'tiempo_completo_4m', 'medio_tiempo_4m'],
+            $limits->pluck('employment_type')->all(),
+        );
+    }
+
+    public function test_the_hour_equivalence_is_shown_under_each_field(): void
+    {
+        $admin = $this->userWithRole(RoleName::Administrator);
+        $fullTime = EmploymentTypeHourLimit::where('employment_type', 'planta')->first();
+        $halfTime = EmploymentTypeHourLimit::where('employment_type', 'medio_tiempo_11m')->first();
+
+        $this->actingAs($admin)
+            ->get('/admin/employment-type-hour-limits')
+            ->assertSee('= 2.400 min = 53 horas académicas + 15 min', false)
+            ->assertSee('= 1.200 min = 26 horas académicas + 30 min', false);
+
+        $this->assertSame(40, $fullTime->weekly_hour_limit);
+        $this->assertSame(20, $halfTime->weekly_hour_limit);
+    }
+
+    public function test_the_equivalence_updates_from_the_unsaved_value_in_the_field(): void
+    {
+        $admin = $this->userWithRole(RoleName::Administrator);
+        $limit = EmploymentTypeHourLimit::where('employment_type', 'planta')->first();
+
+        Livewire::actingAs($admin)
+            ->test(EmploymentTypeHourLimitIndex::class)
+            ->set("weeklyHourLimits.{$limit->id}", '20')
+            ->assertSee('= 1.200 min = 26 horas académicas + 30 min');
+    }
+
+    public function test_the_equivalence_is_hidden_for_an_invalid_unsaved_value(): void
+    {
+        $admin = $this->userWithRole(RoleName::Administrator);
+        $limit = EmploymentTypeHourLimit::where('employment_type', 'planta')->first();
+
+        $component = Livewire::actingAs($admin)
+            ->test(EmploymentTypeHourLimitIndex::class)
+            ->set("weeklyHourLimits.{$limit->id}", '0');
+
+        $this->assertNull($component->instance()->equivalenceFor($limit->id));
+    }
+
     public function test_administrator_can_update_a_limit(): void
     {
         $admin = $this->userWithRole(RoleName::Administrator);

@@ -4,6 +4,7 @@ namespace App\Livewire\Admin;
 
 use App\Enums\EmploymentType;
 use App\Models\EmploymentTypeHourLimit;
+use App\Services\Distribution\HourBudget;
 use Illuminate\Support\Facades\Gate;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
@@ -53,10 +54,35 @@ class EmploymentTypeHourLimitIndex extends Component
         session()->flash('status', 'Tope de horas actualizado correctamente.');
     }
 
+    /**
+     * "= 2.400 min = 53 horas académicas + 15 min" a partir del valor que
+     * hay hoy en el campo (aunque no se haya guardado todavía) — null si
+     * ese valor no pasaría la validación de save() (no es un entero
+     * positivo), para no mostrar una equivalencia sin sentido.
+     */
+    public function equivalenceFor(int $limitId): ?string
+    {
+        $value = $this->weeklyHourLimits[$limitId] ?? null;
+
+        if (! is_numeric($value) || (int) $value != $value || (int) $value <= 0) {
+            return null;
+        }
+
+        $minutes = HourBudget::weeklyLimitMinutes((int) $value);
+
+        return '= '.number_format($minutes, 0, ',', '.').' min = '.HourBudget::describeMinutes($minutes);
+    }
+
     public function render()
     {
+        $order = array_map(fn (EmploymentType $c) => $c->value, EmploymentType::cases());
+
+        $limits = EmploymentTypeHourLimit::get()
+            ->sortBy(fn (EmploymentTypeHourLimit $limit) => array_search($limit->employment_type, $order, true))
+            ->values();
+
         return view('livewire.admin.employment-type-hour-limit-index', [
-            'limits' => EmploymentTypeHourLimit::orderBy('employment_type')->get(),
+            'limits' => $limits,
             'labels' => collect(EmploymentType::cases())->mapWithKeys(fn (EmploymentType $c) => [$c->value => $c->label()]),
         ]);
     }
