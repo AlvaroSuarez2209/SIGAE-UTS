@@ -9,6 +9,8 @@ use App\Models\Leadership;
 use App\Models\ProgramUnit;
 use App\Models\Role;
 use App\Models\User;
+use App\Services\Import\ColumnGuide;
+use App\Services\Import\SharedColumnGuides;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -120,10 +122,125 @@ class TeacherImportService
     ];
 
     /**
+     * Mejora de usabilidad de las plantillas: una guía por columna (fila de
+     * avisos, nota del encabezado y fila de la tabla de "Instrucciones"),
+     * en el mismo orden que headings() — ver App\Services\Import\ColumnGuide.
+     *
+     * @return list<ColumnGuide>
+     */
+    public static function columnGuides(): array
+    {
+        $shared = SharedColumnGuides::base();
+
+        return [
+            $shared['tipo_documento'],
+            $shared['numero_documento'],
+            $shared['nombre_completo'],
+            $shared['correo_institucional'],
+            $shared['codigo_programa'],
+            new ColumnGuide(
+                header: 'roles',
+                required: true,
+                notice: 'Docente, Líder y/o Auditor, separados por coma',
+                whatToWrite: 'Docente, Líder y/o Auditor. Si es más de uno, sepáralos por coma.',
+                example: 'Docente',
+                commonError: 'Escribir Administrador o Coordinación (no se permiten aquí).',
+            ),
+            $shared['estado'],
+            new ColumnGuide(
+                header: self::EMPLOYMENT_TYPE_HEADER,
+                required: false,
+                notice: 'Elige de la lista. Vacío = Sin definir',
+                whatToWrite: 'Planta, Tiempo completo 11M, Medio tiempo 11M, Tiempo completo 4M o Medio tiempo 4M. Puedes dejarla vacía.',
+                example: 'Tiempo completo 11M',
+                commonError: 'Escribir "11 meses" en vez de la opción exacta de la lista.',
+            ),
+            new ColumnGuide(
+                header: self::EMPLOYMENT_STARTS_AT_HEADER,
+                required: false,
+                notice: 'AAAA-MM-DD. Obligatoria si es 4M',
+                whatToWrite: 'Fecha de inicio de la vinculación, formato AAAA-MM-DD. Obligatoria si tipo_vinculacion es de 4 meses.',
+                example: '2026-02-01',
+                commonError: 'Usar formato DD/MM/AAAA en vez de AAAA-MM-DD.',
+            ),
+            new ColumnGuide(
+                header: self::EMPLOYMENT_ENDS_AT_HEADER,
+                required: false,
+                notice: 'AAAA-MM-DD. Obligatoria si es 4M. No antes del inicio',
+                whatToWrite: 'Fecha de fin, formato AAAA-MM-DD. Obligatoria si es de 4 meses; no puede ser anterior a la de inicio.',
+                example: '2026-06-01',
+                commonError: 'Poner una fecha anterior a fecha_inicio_vinculacion.',
+            ),
+            new ColumnGuide(
+                header: self::IS_LEADER_HEADER,
+                required: false,
+                notice: 'Sí o No. Si es Sí, llena las 3 columnas siguientes',
+                whatToWrite: 'Sí garantiza el rol Líder y crea su liderazgo real; exige las 3 columnas siguientes. No/vacío no crea ningún liderazgo.',
+                example: 'Sí',
+                commonError: 'Poner Sí sin diligenciar misional_o_proceso, periodo o fecha_desde.',
+            ),
+            new ColumnGuide(
+                header: self::LEADERSHIP_PROGRAM_UNIT_HEADER,
+                required: false,
+                notice: 'Obligatoria si es_lider es Sí. Nombre exacto del programa',
+                whatToWrite: 'Nombre exacto de un programa académico activo — obligatoria solo si es_lider es Sí.',
+                example: 'Ingeniería de Sistemas',
+                commonError: 'Dejarla vacía cuando es_lider es Sí.',
+            ),
+            new ColumnGuide(
+                header: self::LEADERSHIP_PERIOD_HEADER,
+                required: false,
+                notice: 'Obligatoria si es_lider es Sí. Nombre exacto del periodo',
+                whatToWrite: 'Nombre exacto de un periodo académico en planeación o activo — obligatoria solo si es_lider es Sí.',
+                example: '2026-1',
+                commonError: 'Escribir un periodo ya cerrado o archivado.',
+            ),
+            new ColumnGuide(
+                header: self::LEADERSHIP_STARTS_AT_HEADER,
+                required: false,
+                notice: 'AAAA-MM-DD. Obligatoria si es_lider es Sí',
+                whatToWrite: 'Fecha desde la que el liderazgo queda vigente, formato AAAA-MM-DD — obligatoria solo si es_lider es Sí.',
+                example: '2026-02-01',
+                commonError: 'Dejarla vacía cuando es_lider es Sí.',
+            ),
+        ];
+    }
+
+    /**
+     * Copia literal (con el valor variable reemplazado por "<valor>") de
+     * los mensajes de error que de verdad puede producir validateRow() —
+     * para el bloque "Errores que rechazan la fila" de
+     * TeacherImportInstructionsSheet. No es exhaustiva con los mensajes
+     * genéricos del Validator de Laravel (uno por cada columna
+     * obligatoria vacía), que ya se explican en la columna "¿Obligatoria?"
+     * de la tabla de columnGuides().
+     *
+     * @return list<string>
+     */
+    public static function rejectionReasons(): array
+    {
+        return [
+            'Una columna obligatoria vacía, o con un valor que no pasa su regla (ej. "El campo correo institucional debe ser una dirección de correo electrónico válida.").',
+            'El número de documento está duplicado dentro del archivo.',
+            'El correo institucional está duplicado dentro del archivo.',
+            'El código de programa "<valor>" no existe en los programas académicos registrados.',
+            'El rol "<valor>" no es válido para esta importación (solo se permite Docente, Líder y/o Auditor).',
+            'El tipo de vinculación "<valor>" no es válido (valores permitidos: Planta, Tiempo completo 11M, Medio tiempo 11M, Tiempo completo 4M, Medio tiempo 4M).',
+            'La fecha de inicio o de fin de vinculación "<valor>" no es una fecha válida.',
+            'La fecha de fin de vinculación no puede ser anterior a la fecha de inicio.',
+            'La vinculación de 4 meses requiere fecha de inicio y fecha de fin de vinculación.',
+            'El valor "<valor>" de ¿Es líder? no es válido (debe ser Sí o No).',
+            'es_lider es Sí pero falta (o no existe en el catálogo) la misional o proceso, el periodo o la fecha desde.',
+            'El número de documento y el correo corresponden a usuarios distintos ya registrados.',
+        ];
+    }
+
+    /**
      * @param  Collection<int, Collection<string, mixed>>  $rows
+     * @param  int  $firstRowNumber  número de fila de Excel (1-based) de la primera fila de $rows — por defecto 2 (encabezados en la fila 1), pero puede venir más adelante cuando el asistente detectó los encabezados en otra fila (ver App\Services\Import\TemplateHeaderRowLocator, que es quien calcula este valor a partir del archivo real subido).
      * @return array<int, array<string, mixed>>
      */
-    public function validateRows(Collection $rows): array
+    public function validateRows(Collection $rows, int $firstRowNumber = 2): array
     {
         $normalizedRows = $rows->values()->map(fn ($row) => $this->normalizeRawRow($row->toArray()));
 
@@ -148,7 +265,7 @@ class TeacherImportService
         $academicPeriods = AcademicPeriod::query()->whereIn('status', ['planning', 'active'])->pluck('name', 'id');
 
         return $normalizedRows
-            ->map(fn ($data, $index) => $this->validateRow($index + 2, $data, $documentCounts, $emailCounts, $programUnits, $roleLabels, $academicPeriods))
+            ->map(fn ($data, $index) => $this->validateRow($index + $firstRowNumber, $data, $documentCounts, $emailCounts, $programUnits, $roleLabels, $academicPeriods))
             ->all();
     }
 

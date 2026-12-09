@@ -252,12 +252,12 @@ class AdminImportTest extends TestCase
         $spreadsheet = IOFactory::load($tmpPath);
         $sheet = $spreadsheet->getSheetByName('Plantilla');
 
-        $this->assertSame('tipo_documento', $sheet->getCell('A1')->getValue());
-        $this->assertSame('numero_documento', $sheet->getCell('B1')->getValue());
-        $this->assertSame('codigo_programa', $sheet->getCell('E1')->getValue());
+        $this->assertSame('tipo_documento', $sheet->getCell('A2')->getValue());
+        $this->assertSame('numero_documento', $sheet->getCell('B2')->getValue());
+        $this->assertSame('codigo_programa', $sheet->getCell('E2')->getValue());
         $this->assertSame(
             AdminImportTemplateDataSheet::EXAMPLE_PROGRAM_PLACEHOLDER,
-            $sheet->getCell('E2')->getValue()
+            $sheet->getCell('E3')->getValue()
         );
 
         // Cuadro de seguimiento, punto 13: la hoja de instrucciones debe
@@ -297,5 +297,34 @@ class AdminImportTest extends TestCase
         $this->assertSame('reject', $rows[0]['action']);
         $this->assertStringContainsString('no existe en los programas académicos registrados', $rows[0]['errors'][0]);
         $this->assertDatabaseMissing('users', ['email' => $exampleRow[3]]);
+    }
+
+    /**
+     * Mejora de usabilidad de las plantillas, tareas 2 y 6: mismo criterio
+     * que TeacherImportWizardTest — un archivo con una fila de avisos
+     * arriba de los encabezados se sigue leyendo bien, con el número de
+     * fila correcto.
+     */
+    public function test_a_file_with_a_notice_row_above_the_headers_is_read_correctly(): void
+    {
+        $admin = $this->userWithRole(RoleName::Administrator);
+        ProgramUnit::factory()->create(['name' => 'Ingeniería de Sistemas']);
+
+        $notice = 'Aviso1,Aviso2,Aviso3,Aviso4,Aviso5,Aviso6,Aviso7';
+        $header = 'tipo_documento,numero_documento,nombre_completo,correo_institucional,codigo_programa,roles,estado';
+        $line = 'CC,1,Coordinadora De Prueba,prueba@uts.edu.co,Ingeniería de Sistemas,Coordinación,Activo';
+        $file = UploadedFile::fake()->createWithContent('administradores.csv', implode("\n", [$notice, $header, $line]));
+
+        $rows = Livewire::actingAs($admin)
+            ->test(AdminImportWizard::class)
+            ->set('file', $file)
+            ->call('preview')
+            ->assertSet('step', 'preview')
+            ->get('rows');
+
+        $this->assertCount(1, $rows);
+        $this->assertSame([], $rows[0]['errors']);
+        $this->assertSame('create', $rows[0]['action']);
+        $this->assertSame(3, $rows[0]['row_number']);
     }
 }

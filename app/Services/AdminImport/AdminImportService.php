@@ -6,6 +6,8 @@ use App\Enums\RoleName;
 use App\Models\ProgramUnit;
 use App\Models\Role;
 use App\Models\User;
+use App\Services\Import\ColumnGuide;
+use App\Services\Import\SharedColumnGuides;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -52,10 +54,56 @@ class AdminImportService
     ];
 
     /**
+     * Mismo criterio que TeacherImportService::columnGuides() — ver
+     * App\Services\Import\ColumnGuide.
+     *
+     * @return list<ColumnGuide>
+     */
+    public static function columnGuides(): array
+    {
+        $shared = SharedColumnGuides::base();
+
+        return [
+            $shared['tipo_documento'],
+            $shared['numero_documento'],
+            $shared['nombre_completo'],
+            $shared['correo_institucional'],
+            $shared['codigo_programa'],
+            new ColumnGuide(
+                header: 'roles',
+                required: true,
+                notice: 'Administrador, Coordinación o ambos',
+                whatToWrite: 'Administrador, Coordinación, o ambos separados por coma.',
+                example: 'Coordinación',
+                commonError: 'Escribir Docente, Líder o Auditor (no se permiten aquí).',
+            ),
+            $shared['estado'],
+        ];
+    }
+
+    /**
+     * Ver TeacherImportService::rejectionReasons() — mismo criterio.
+     *
+     * @return list<string>
+     */
+    public static function rejectionReasons(): array
+    {
+        return [
+            'Una columna obligatoria vacía, o con un valor que no pasa su regla (ej. "El campo correo institucional debe ser una dirección de correo electrónico válida.").',
+            'El número de documento está duplicado dentro del archivo.',
+            'El correo institucional está duplicado dentro del archivo.',
+            'El código de programa "<valor>" no existe en los programas académicos registrados.',
+            'El rol "<valor>" no es válido para esta importación (solo se permite Administrador y/o Coordinación).',
+            'El número de documento y el correo corresponden a usuarios distintos ya registrados.',
+        ];
+    }
+
+    /**
      * @param  Collection<int, Collection<string, mixed>>  $rows
+     * @param  int  $firstRowNumber  ver TeacherImportService::validateRows().
      * @return array<int, array<string, mixed>>
      */
-    public function validateRows(Collection $rows): array
+    public function validateRows(Collection $rows, int $firstRowNumber = 2): array
     {
         $normalizedRows = $rows->values()->map(fn ($row) => $this->normalizeRawRow($row->toArray()));
 
@@ -70,7 +118,7 @@ class AdminImportService
         $roleLabels = Role::query()->pluck('label', 'name');
 
         return $normalizedRows
-            ->map(fn ($data, $index) => $this->validateRow($index + 2, $data, $documentCounts, $emailCounts, $programUnits, $roleLabels))
+            ->map(fn ($data, $index) => $this->validateRow($index + $firstRowNumber, $data, $documentCounts, $emailCounts, $programUnits, $roleLabels))
             ->all();
     }
 

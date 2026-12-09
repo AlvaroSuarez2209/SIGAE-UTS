@@ -3,10 +3,11 @@
 namespace App\Livewire\Admin\Users;
 
 use App\Exports\AdminImportRejectedRowsExport;
-use App\Imports\TeacherImport;
+use App\Imports\RawSheetImport;
 use App\Models\AuditLog;
 use App\Models\User;
 use App\Services\AdminImport\AdminImportService;
+use App\Services\Import\TemplateHeaderRowLocator;
 use Illuminate\Support\Facades\Gate;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
@@ -19,10 +20,9 @@ use Throwable;
 /**
  * Importación masiva de administradores/coordinadores — revisión de la
  * directora, punto 7. Mismo asistente de 3 pasos que TeacherImportWizard,
- * pero sobre AdminImportService; reutiliza App\Imports\TeacherImport como
- * lector de encabezados porque esa clase no tiene ninguna lógica propia de
- * docentes (solo le dice a Excel::toCollection() que respete la fila 1
- * como encabezados).
+ * pero sobre AdminImportService; reutiliza App\Imports\RawSheetImport y
+ * App\Services\Import\TemplateHeaderRowLocator (ver TeacherImportWizard)
+ * porque ninguno de los dos tiene ninguna lógica propia de docentes.
  */
 #[Layout('layouts.app')]
 #[Title('Importar administradores')]
@@ -82,26 +82,36 @@ class AdminImportWizard extends Component
         ]);
 
         try {
-            $sheets = Excel::toCollection(new TeacherImport, $this->file->getRealPath());
+            $sheets = Excel::toCollection(new RawSheetImport, $this->file->getRealPath());
         } catch (Throwable) {
             $this->fileError = 'No se pudo leer el archivo. Verifica que sea un Excel (.xlsx) o CSV válido, descargado a partir de la plantilla.';
 
             return;
         }
 
-        $rows = $sheets->first() ?? collect();
+        $rawRows = $sheets->first() ?? collect();
 
-        if ($rows->isEmpty()) {
+        if ($rawRows->isEmpty()) {
             $this->fileError = 'El archivo no tiene ninguna fila de datos.';
 
             return;
         }
 
-        $headers = array_keys($rows->first()->toArray());
-        $missing = array_diff(AdminImportService::REQUIRED_HEADERS, $headers);
+        // Mejora de usabilidad de la plantilla: ver el mismo comentario en
+        // TeacherImportWizard::preview().
+        $located = TemplateHeaderRowLocator::locate($rawRows, AdminImportService::REQUIRED_HEADERS);
 
-        if ($missing !== []) {
+        if ($located['rowIndex'] === null) {
+            $missing = array_diff(AdminImportService::REQUIRED_HEADERS, $located['headings']);
             $this->fileError = 'Faltan columnas obligatorias en el archivo: '.implode(', ', $missing).'. Usa la plantilla descargable sin cambiar los nombres de columna.';
+
+            return;
+        }
+
+        $rows = TemplateHeaderRowLocator::dataRows($rawRows, $located['rowIndex'], $located['headings']);
+
+        if ($rows->isEmpty()) {
+            $this->fileError = 'El archivo no tiene ninguna fila de datos.';
 
             return;
         }
@@ -113,7 +123,7 @@ class AdminImportWizard extends Component
         }
 
         $this->originalFileName = $this->file->getClientOriginalName();
-        $this->rows = app(AdminImportService::class)->validateRows($rows);
+        $this->rows = app(AdminImportService::class)->validateRows($rows, $located['rowIndex'] + 2);
         $this->step = 'preview';
     }
 

@@ -3,9 +3,10 @@
 namespace App\Livewire\Admin\Users;
 
 use App\Exports\TeacherImportRejectedRowsExport;
-use App\Imports\TeacherImport;
+use App\Imports\RawSheetImport;
 use App\Models\AuditLog;
 use App\Models\User;
+use App\Services\Import\TemplateHeaderRowLocator;
 use App\Services\TeacherImport\TeacherImportService;
 use Illuminate\Support\Facades\Gate;
 use Livewire\Attributes\Layout;
@@ -74,26 +75,38 @@ class TeacherImportWizard extends Component
         ]);
 
         try {
-            $sheets = Excel::toCollection(new TeacherImport, $this->file->getRealPath());
+            $sheets = Excel::toCollection(new RawSheetImport, $this->file->getRealPath());
         } catch (Throwable) {
             $this->fileError = 'No se pudo leer el archivo. Verifica que sea un Excel (.xlsx) o CSV válido, descargado a partir de la plantilla.';
 
             return;
         }
 
-        $rows = $sheets->first() ?? collect();
+        $rawRows = $sheets->first() ?? collect();
 
-        if ($rows->isEmpty()) {
+        if ($rawRows->isEmpty()) {
             $this->fileError = 'El archivo no tiene ninguna fila de datos.';
 
             return;
         }
 
-        $headers = array_keys($rows->first()->toArray());
-        $missing = array_diff(TeacherImportService::REQUIRED_HEADERS, $headers);
+        // Mejora de usabilidad de la plantilla: los encabezados ya no
+        // tienen que estar en la fila 1 (ver la fila de avisos de
+        // TeacherImportTemplateDataSheet) — se buscan dondequiera que
+        // estén, y los datos se leen desde la fila siguiente.
+        $located = TemplateHeaderRowLocator::locate($rawRows, TeacherImportService::REQUIRED_HEADERS);
 
-        if ($missing !== []) {
+        if ($located['rowIndex'] === null) {
+            $missing = array_diff(TeacherImportService::REQUIRED_HEADERS, $located['headings']);
             $this->fileError = 'Faltan columnas obligatorias en el archivo: '.implode(', ', $missing).'. Usa la plantilla descargable sin cambiar los nombres de columna.';
+
+            return;
+        }
+
+        $rows = TemplateHeaderRowLocator::dataRows($rawRows, $located['rowIndex'], $located['headings']);
+
+        if ($rows->isEmpty()) {
+            $this->fileError = 'El archivo no tiene ninguna fila de datos.';
 
             return;
         }
@@ -105,7 +118,7 @@ class TeacherImportWizard extends Component
         }
 
         $this->originalFileName = $this->file->getClientOriginalName();
-        $this->rows = app(TeacherImportService::class)->validateRows($rows);
+        $this->rows = app(TeacherImportService::class)->validateRows($rows, $located['rowIndex'] + 2);
         $this->step = 'preview';
     }
 

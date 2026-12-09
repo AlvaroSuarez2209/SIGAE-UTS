@@ -77,6 +77,23 @@ class TeacherImportWizardTest extends TestCase
         return UploadedFile::fake()->createWithContent('docentes.csv', implode("\n", [$header, ...$lines]));
     }
 
+    /**
+     * Mejora de usabilidad de la plantilla: una fila de avisos arriba de
+     * los encabezados (ver App\Exports\TeacherImportTemplateDataSheet) —
+     * el texto de aviso no importa para estas pruebas, solo que NO sea
+     * igual a ningún encabezado real, para confirmar que
+     * App\Services\Import\TemplateHeaderRowLocator salta esta fila y
+     * encuentra los encabezados en la fila 2 (datos desde la fila 3).
+     */
+    private function csvWithNoticeRow(array $rows): UploadedFile
+    {
+        $notice = 'Aviso1,Aviso2,Aviso3,Aviso4,Aviso5,Aviso6,Aviso7';
+        $header = 'tipo_documento,numero_documento,nombre_completo,correo_institucional,codigo_programa,roles,estado';
+        $lines = array_map(fn (array $r) => implode(',', $r), $rows);
+
+        return UploadedFile::fake()->createWithContent('docentes.csv', implode("\n", [$notice, $header, ...$lines]));
+    }
+
     public function test_teacher_cannot_access_the_import_wizard(): void
     {
         $teacher = $this->userWithRole(RoleName::Teacher);
@@ -765,5 +782,137 @@ class TeacherImportWizardTest extends TestCase
 
         $this->assertSame(0, DB::table('jobs')->count(), 'El job debió procesarse y salir de la cola.');
         $this->assertSame(0, DB::table('failed_jobs')->count(), 'El procesamiento del job no debió fallar.');
+    }
+
+    /**
+     * Mejora de usabilidad de la plantilla, tarea 2 y 6: un archivo con la
+     * fila de avisos (encabezados en la fila 2, datos desde la fila 3) se
+     * lee igual de bien que uno antiguo sin esa fila (encabezados en la
+     * fila 1 — ya cubierto por las demás pruebas de este archivo, que usan
+     * csv()/csvWithEmploymentType()/csvWithLeadership()).
+     */
+    public function test_a_file_with_a_notice_row_above_the_headers_is_read_correctly(): void
+    {
+        $coordination = $this->userWithRole(RoleName::Coordination);
+        ProgramUnit::factory()->create(['name' => 'Ingeniería de Sistemas']);
+
+        $file = $this->csvWithNoticeRow([
+            ['CC', '1', 'Docente Con Aviso', 'con.aviso@uts.edu.co', 'Ingeniería de Sistemas', 'Docente', 'Activo'],
+        ]);
+
+        $rows = Livewire::actingAs($coordination)
+            ->test(TeacherImportWizard::class)
+            ->set('file', $file)
+            ->call('preview')
+            ->assertSet('step', 'preview')
+            ->get('rows');
+
+        $this->assertCount(1, $rows);
+        $this->assertSame([], $rows[0]['errors']);
+        $this->assertSame('create', $rows[0]['action']);
+
+        // La fila de avisos queda en la fila 1 (sin consecuencia visible en
+        // el conteo de filas de datos ya validado arriba) — el encabezado
+        // en la fila 2 hace que la primera fila de datos sea la 3, no la 2.
+        $this->assertSame(3, $rows[0]['row_number']);
+        $this->assertSame('Docente Con Aviso', $rows[0]['data']['nombre_completo']);
+    }
+
+    /**
+     * Mejora de usabilidad de la plantilla, tarea 6: la fila de avisos
+     * nunca se importa como dato — ni siquiera como una fila rechazada.
+     */
+    public function test_the_notice_row_is_never_imported_as_data(): void
+    {
+        $coordination = $this->userWithRole(RoleName::Coordination);
+        ProgramUnit::factory()->create(['name' => 'Ingeniería de Sistemas']);
+
+        $file = $this->csvWithNoticeRow([
+            ['CC', '1', 'Docente De Prueba', 'prueba@uts.edu.co', 'Ingeniería de Sistemas', 'Docente', 'Activo'],
+        ]);
+
+        $rows = Livewire::actingAs($coordination)
+            ->test(TeacherImportWizard::class)
+            ->set('file', $file)
+            ->call('preview')
+            ->get('rows');
+
+        // Una sola fila procesada en total: la de avisos nunca llegó a
+        // validateRows() como una fila más (ni válida ni rechazada).
+        $this->assertCount(1, $rows);
+        $this->assertStringNotContainsString('Aviso', collect($rows)->pluck('data')->flatten()->implode(' '));
+    }
+
+    /**
+     * Mejora de usabilidad de la plantilla, tarea 2 y 6: los números de
+     * fila de una fila rechazada siguen coincidiendo con la fila real de
+     * Excel aunque haya una fila de avisos encima de los encabezados.
+     */
+    public function test_rejected_row_numbers_match_the_real_excel_row_when_a_notice_row_is_present(): void
+    {
+        $coordination = $this->userWithRole(RoleName::Coordination);
+
+        $file = $this->csvWithNoticeRow([
+            // Fila 3 de Excel: válida (sin programa, igual se rechaza por
+            // el correo, pero sirve para confirmar el número de fila).
+            ['CC', '1', '', 'esto-no-es-un-correo', 'Ingeniería de Sistemas', 'Docente', 'Activo'],
+            // Fila 4 de Excel: otra fila rechazada, para confirmar que el
+            // número sigue avanzando de uno en uno después de la primera.
+            ['CC', '2', '', 'tampoco-es-un-correo', 'Ingeniería de Sistemas', 'Docente', 'Activo'],
+        ]);
+
+        $rows = Livewire::actingAs($coordination)
+            ->test(TeacherImportWizard::class)
+            ->set('file', $file)
+            ->call('preview')
+            ->get('rows');
+
+        $this->assertSame([3, 4], array_column($rows, 'row_number'));
+        $this->assertSame(['reject', 'reject'], array_column($rows, 'action'));
+    }
+
+    /**
+     * Prueba de extremo a extremo con el archivo real que descarga
+     * Coordinación (no una recreación en CSV): confirma que la plantilla
+     * generada por TeacherImportTemplateExport — con su fila de avisos,
+     * su encabezado en la fila 2 y su fila de ejemplo en la fila 3 — se
+     * puede editar y volver a subir sin ningún ajuste manual de filas.
+     */
+    public function test_the_real_downloaded_template_can_be_edited_and_reimported(): void
+    {
+        $coordination = $this->userWithRole(RoleName::Coordination);
+        $programUnit = ProgramUnit::factory()->create(['name' => 'Ingeniería de Sistemas']);
+
+        $response = $this->actingAs($coordination)->get('/admin/users/import/template');
+        $tmpPath = tempnam(sys_get_temp_dir(), 'plantilla').'.xlsx';
+        file_put_contents($tmpPath, $response->streamedContent());
+
+        $spreadsheet = IOFactory::load($tmpPath);
+        $sheet = $spreadsheet->getSheetByName('Plantilla');
+        // Fila de ejemplo (fila 3): se reemplaza el marcador de programa
+        // por uno real, para que la fila quede válida (el resto de la
+        // fila de ejemplo ya es válido tal cual la genera la plantilla).
+        $sheet->setCellValue('E3', $programUnit->name);
+
+        $writer = IOFactory::createWriter($spreadsheet, 'Xlsx');
+        $writer->save($tmpPath);
+
+        $file = UploadedFile::fake()->createWithContent('plantilla-editada.xlsx', file_get_contents($tmpPath));
+
+        $rows = Livewire::actingAs($coordination)
+            ->test(TeacherImportWizard::class)
+            ->set('file', $file)
+            ->call('preview')
+            ->assertSet('step', 'preview')
+            ->get('rows');
+
+        $this->assertCount(1, $rows);
+        $this->assertSame([], $rows[0]['errors']);
+        $this->assertSame('create', $rows[0]['action']);
+        // Encabezados en la fila 2, así que la única fila de datos (la de
+        // ejemplo editada) es la fila 3 de Excel.
+        $this->assertSame(3, $rows[0]['row_number']);
+
+        unlink($tmpPath);
     }
 }
