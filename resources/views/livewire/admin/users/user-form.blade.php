@@ -63,6 +63,11 @@
                     Este usuario también tiene el rol {{ $this->lockedRoleLabels()->join(' y ') }}, que no se puede modificar desde aquí.
                 </p>
             @endif
+            @if (in_array(\App\Enums\RoleName::Leader->value, $selectedRoles, true))
+                <p class="field-help">
+                    Este rol no define qué lidera. Asigna su misional o proceso en Líderes, o con la columna es_lider de la plantilla de importación.
+                </p>
+            @endif
         </div>
 
         <div>
@@ -95,7 +100,7 @@
                         <option value="{{ $code }}">{{ $label }}</option>
                     @endforeach
                 </select>
-                <p class="field-help">11M = 11 meses (febrero a diciembre), 4M = 4 meses por semestre.</p>
+                <p class="field-help">11M = 11 meses (febrero a diciembre), 4M = 4 meses por semestre. Los de 11M también reciben entregas del intersemestral.</p>
                 @error('employment_type') <p class="field-error">{{ $message }}</p> @enderror
                 @if ($employment_type === '')
                     <p class="field-help flex items-center gap-1.5 text-status-warning">

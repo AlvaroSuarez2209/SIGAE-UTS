@@ -304,6 +304,129 @@ class UserManagementTest extends TestCase
         $this->assertSame(1, substr_count($component->html(), '(opcional)'));
     }
 
+    public function test_the_leader_role_note_only_appears_when_that_role_is_checked(): void
+    {
+        $admin = $this->userWithRole(RoleName::Administrator);
+
+        Livewire::actingAs($admin)
+            ->test(UserForm::class)
+            ->set('selectedRoles', [RoleName::Teacher->value])
+            ->assertDontSee('Este rol no define qué lidera.')
+            ->set('selectedRoles', [RoleName::Teacher->value, RoleName::Leader->value])
+            ->assertSee('Este rol no define qué lidera. Asigna su misional o proceso en Líderes, o con la columna es_lider de la plantilla de importación.');
+    }
+
+    public function test_a_four_month_type_without_dates_is_rejected(): void
+    {
+        $coordination = $this->userWithRole(RoleName::Coordination);
+        $programUnit = ProgramUnit::factory()->create();
+
+        Livewire::actingAs($coordination)
+            ->test(UserForm::class)
+            ->set('name', 'Docente 4M')
+            ->set('email', 'docente.4m@sigae.local')
+            ->set('password', 'Password123!')
+            ->set('selectedRoles', [RoleName::Teacher->value])
+            ->set('document_type', 'CC')
+            ->set('program_unit_id', $programUnit->id)
+            ->set('employment_type', 'tiempo_completo_4m')
+            ->call('save')
+            ->assertHasErrors(['employment_starts_at' => 'required', 'employment_ends_at' => 'required']);
+
+        $this->assertDatabaseMissing('users', ['email' => 'docente.4m@sigae.local']);
+    }
+
+    public function test_an_employment_end_date_before_the_start_date_is_rejected(): void
+    {
+        $coordination = $this->userWithRole(RoleName::Coordination);
+        $programUnit = ProgramUnit::factory()->create();
+
+        Livewire::actingAs($coordination)
+            ->test(UserForm::class)
+            ->set('name', 'Docente Fechas Invertidas')
+            ->set('email', 'docente.fechas@sigae.local')
+            ->set('password', 'Password123!')
+            ->set('selectedRoles', [RoleName::Teacher->value])
+            ->set('document_type', 'CC')
+            ->set('program_unit_id', $programUnit->id)
+            ->set('employment_type', 'tiempo_completo_4m')
+            ->set('employment_starts_at', '2026-08-15')
+            ->set('employment_ends_at', '2026-08-01')
+            ->call('save')
+            ->assertHasErrors(['employment_ends_at' => 'after_or_equal']);
+
+        $this->assertDatabaseMissing('users', ['email' => 'docente.fechas@sigae.local']);
+    }
+
+    public function test_an_11m_or_planta_type_accepts_empty_employment_dates(): void
+    {
+        $coordination = $this->userWithRole(RoleName::Coordination);
+        $programUnit = ProgramUnit::factory()->create();
+
+        Livewire::actingAs($coordination)
+            ->test(UserForm::class)
+            ->set('name', 'Docente 11M')
+            ->set('email', 'docente.11m@sigae.local')
+            ->set('password', 'Password123!')
+            ->set('selectedRoles', [RoleName::Teacher->value])
+            ->set('document_type', 'CC')
+            ->set('program_unit_id', $programUnit->id)
+            ->set('employment_type', 'tiempo_completo_11m')
+            ->call('save')
+            ->assertHasNoErrors(['employment_starts_at', 'employment_ends_at']);
+
+        $created = User::where('email', 'docente.11m@sigae.local')->first();
+        $this->assertNotNull($created);
+        $this->assertSame('tiempo_completo_11m', $created->employment_type);
+        $this->assertNull($created->employment_starts_at);
+        $this->assertNull($created->employment_ends_at);
+
+        $plantaCoordination = $this->userWithRole(RoleName::Coordination);
+        $plantaUser = $this->userWithRole(RoleName::Teacher);
+
+        Livewire::actingAs($plantaCoordination)
+            ->test(UserForm::class, ['user' => $plantaUser])
+            ->set('employment_type', 'planta')
+            ->call('save')
+            ->assertHasNoErrors(['employment_starts_at', 'employment_ends_at']);
+    }
+
+    public function test_saving_without_an_employment_type_keeps_it_undefined(): void
+    {
+        $coordination = $this->userWithRole(RoleName::Coordination);
+        $programUnit = ProgramUnit::factory()->create();
+
+        Livewire::actingAs($coordination)
+            ->test(UserForm::class)
+            ->set('name', 'Docente Sin Tipo')
+            ->set('email', 'docente.sintipo@sigae.local')
+            ->set('password', 'Password123!')
+            ->set('selectedRoles', [RoleName::Teacher->value])
+            ->set('document_type', 'CC')
+            ->set('program_unit_id', $programUnit->id)
+            ->call('save')
+            ->assertHasNoErrors();
+
+        $created = User::where('email', 'docente.sintipo@sigae.local')->first();
+        $this->assertNull($created->employment_type);
+    }
+
+    public function test_editing_a_user_loads_their_saved_employment_type_and_dates(): void
+    {
+        $admin = $this->userWithRole(RoleName::Administrator);
+        $teacher = $this->userWithRole(RoleName::Teacher, [
+            'employment_type' => 'tiempo_completo_4m',
+            'employment_starts_at' => '2026-08-01',
+            'employment_ends_at' => '2026-11-30',
+        ]);
+
+        Livewire::actingAs($admin)
+            ->test(UserForm::class, ['user' => $teacher])
+            ->assertSet('employment_type', 'tiempo_completo_4m')
+            ->assertSet('employment_starts_at', '2026-08-01')
+            ->assertSet('employment_ends_at', '2026-11-30');
+    }
+
     /**
      * Bloque de ajustes de interfaz, punto 7: el botón "Guardar" no tenía
      * ningún estado de carga — mismo patrón ya usado en
