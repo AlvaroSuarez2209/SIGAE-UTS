@@ -117,6 +117,21 @@ seguimiento. Desde el menú puede acceder a:
   contraseña.
 - **Líderes**: asignar uno o varios líderes a una actividad puntual o a
   todo un programa, con fecha de inicio y fin de su vigencia.
+  - **Reemplazar/Designar líder** (botón en cada fila, solo mientras el
+    periodo de ese liderazgo esté en planeación o activo): para cuando
+    alguien se retira o no puede continuar. Elige el nuevo líder (si no
+    tiene el rol Líder todavía, se le asigna automáticamente), la fecha
+    efectiva del cambio (no puede ser anterior al inicio del liderazgo
+    vigente, si hay uno) y, opcionalmente, el motivo. El botón dice
+    "Reemplazar líder" si el ámbito tiene hoy un líder vigente (su
+    liderazgo termina el día anterior a la fecha efectiva) o "Designar
+    líder" si nadie lo tiene en este momento. Desde la fecha efectiva,
+    el nuevo líder ya puede revisar los pendientes de ese ámbito —
+    incluidas evidencias enviadas antes del cambio que seguían sin
+    revisar — y el líder anterior deja de verlas como suyas. Las
+    revisiones ya decididas conservan quién las hizo y cuándo, sin
+    importar que su liderazgo haya terminado. Se notifica por correo al
+    nuevo líder y a Coordinación, y queda registrado en la bitácora.
 - **Entregables** y **Plantillas de entregables**: crear entregables
   ligados a una actividad (para todos los docentes de esa actividad o
   para un subconjunto elegido) o como compromiso transversal

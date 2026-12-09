@@ -56,6 +56,7 @@ class AuditLogPresenter
         'teachers_bulk_imported' => 'Importación masiva de docentes',
         'admins_bulk_imported' => 'Importación masiva de administradores/coordinadores',
         'catalog_item_deleted' => 'Eliminación',
+        'leadership_replaced' => 'Reemplazo de líder',
     ];
 
     /**
@@ -289,6 +290,10 @@ class AuditLogPresenter
             return self::describeCatalogDeletion($log);
         }
 
+        if ($log->action === 'leadership_replaced') {
+            return self::describeLeadershipReplacement($log);
+        }
+
         $metadata = $log->metadata ?? [];
         $modelBasename = $log->auditable_type ? class_basename($log->auditable_type) : null;
         $previous = (array) ($metadata['previous'] ?? []);
@@ -394,6 +399,26 @@ class AuditLogPresenter
     }
 
     /**
+     * Segunda revisión de la directora, punto 5 (fase D):
+     * `leadership_replaced` guarda el ámbito, el líder anterior (si
+     * había uno), el nuevo líder, la fecha efectiva y el motivo — nunca
+     * `changes`, misma razón que describeExemption().
+     */
+    private static function describeLeadershipReplacement(AuditLog $log): string
+    {
+        $metadata = $log->metadata ?? [];
+        $scope = $metadata['activity'] ?? ($metadata['program_unit'] ?? null);
+        $previousLeader = $metadata['previous_leader'] ?? null;
+        $newLeader = $metadata['new_leader'] ?? null;
+
+        $summary = $previousLeader
+            ? "{$newLeader} reemplazó a {$previousLeader}"
+            : "{$newLeader} designado";
+
+        return $scope ? "{$summary} ({$scope})" : $summary;
+    }
+
+    /**
      * Reporte de la directora, punto 2 de la revisión de perfil
      * Administrador: `teachers_bulk_imported` ya guardaba el lote
      * (`file_name`) y los 4 conteos (`created`/`updated`/`skipped`/
@@ -462,6 +487,10 @@ class AuditLogPresenter
             ]));
         }
 
+        if ($log->action === 'leadership_replaced') {
+            return self::leadershipReplacementEntries($log);
+        }
+
         $metadata = $log->metadata ?? [];
         $modelBasename = $log->auditable_type ? class_basename($log->auditable_type) : null;
         $previous = (array) ($metadata['previous'] ?? []);
@@ -526,6 +555,21 @@ class AuditLogPresenter
         }
 
         return $entries;
+    }
+
+    private static function leadershipReplacementEntries(AuditLog $log): array
+    {
+        $metadata = $log->metadata ?? [];
+
+        return array_values(array_filter([
+            isset($metadata['program_unit']) ? ['label' => 'Programa', 'after' => $metadata['program_unit'], 'before' => null] : null,
+            isset($metadata['activity']) ? ['label' => 'Actividad', 'after' => $metadata['activity'], 'before' => null] : null,
+            isset($metadata['academic_period']) ? ['label' => 'Periodo académico', 'after' => $metadata['academic_period'], 'before' => null] : null,
+            ['label' => 'Líder anterior', 'after' => $metadata['previous_leader'] ?? '(ninguno)', 'before' => null],
+            isset($metadata['new_leader']) ? ['label' => 'Líder nuevo', 'after' => $metadata['new_leader'], 'before' => null] : null,
+            isset($metadata['effective_date']) ? ['label' => 'Fecha efectiva', 'after' => $metadata['effective_date'], 'before' => null] : null,
+            isset($metadata['reason']) ? ['label' => 'Motivo', 'after' => $metadata['reason'], 'before' => null] : null,
+        ]));
     }
 
     private static function describeFieldChange(?string $modelBasename, string $field, mixed $value, mixed $previousValue, bool $hasPrevious): string

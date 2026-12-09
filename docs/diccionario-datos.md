@@ -284,6 +284,16 @@ siempre con `activity_id` y `ends_at` en `null` (alcance amplio,
 vigente), nunca duplicando una fila ya vigente para el mismo
 docente+misional/proceso+periodo.
 
+**Agregada 2026-12-09 (segunda revisión de la directora, punto 5, fase
+D):** `LeadershipIndex::confirmReplace()` agrega una tercera forma de
+escribir aquí — "Reemplazar/Designar líder", mientras el periodo esté
+en planeación o activo: en una sola transacción, fija `ends_at` (día
+anterior a la fecha efectiva) del liderazgo abierto del mismo ámbito
+si existe, y crea una fila nueva con `starts_at` = fecha efectiva y
+`ends_at` nulo. No hay columna para el motivo del reemplazo — vive
+solo en `audit_logs.metadata` (acción `leadership_replaced`), nunca en
+esta tabla.
+
 **Índice de rendimiento** (agregado 2026-09-25): `(user_id,
 academic_period_id, program_unit_id)` — usado por
 `User::leaderships()->where('academic_period_id', ...)` y por el `JOIN`
@@ -655,4 +665,7 @@ corrige esa nota frente a la versión anterior de este documento:
   dependiera de inferirla del código.
 - **`leaderships` (2026-12-09)**: se documenta que la importación
   masiva de docentes ahora también puede crear filas aquí (antes solo
-  `LeadershipForm`).
+  `LeadershipForm`), y que "Reemplazar/Designar líder"
+  (`LeadershipIndex::confirmReplace()`) es una tercera forma de
+  escribir aquí, con su propia acción de auditoría
+  (`leadership_replaced`).

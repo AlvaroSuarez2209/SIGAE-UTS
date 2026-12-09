@@ -71,6 +71,17 @@
                                     Finalizar
                                 </button>
                             @endunless
+                            @php
+                                $scopeKey = "{$leadership->program_unit_id}|{$leadership->activity_id}|{$leadership->academic_period_id}";
+                                $periodIsOpen = in_array($leadership->academicPeriod->status->value, ['planning', 'active'], true);
+                                $isOpenRow = $leadership->ends_at === null;
+                                $replacementLabel = $isOpenRow ? 'Reemplazar líder' : (! $openScopeKeys->contains($scopeKey) ? 'Designar líder' : null);
+                            @endphp
+                            @if ($periodIsOpen && $replacementLabel)
+                                <button type="button" class="btn-text ml-4" wire:click="openReplace({{ $leadership->id }})">
+                                    {{ $replacementLabel }}
+                                </button>
+                            @endif
                         </td>
                     </tr>
                 @empty
@@ -87,4 +98,88 @@
     <div class="mt-4">
         {{ $leaderships->links() }}
     </div>
+
+    @if ($replaceTarget)
+        @php
+            $isReplacing = $replaceTarget->ends_at === null;
+        @endphp
+        <div
+            x-data
+            x-on:keydown.escape.window="$wire.closeReplace()"
+            class="fixed inset-0 z-10 flex items-center justify-center bg-text-primary/40 px-4"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="replace-modal-title"
+        >
+            <div class="card w-full max-w-md p-6 shadow-lg" x-trap.noreturn.noautofocus="true" x-init="$nextTick(() => $refs.replaceModalInitialFocus?.focus())">
+                <h2 id="replace-modal-title" class="mb-2 text-base font-semibold text-text-primary">
+                    {{ $isReplacing ? 'Reemplazar líder' : 'Designar líder' }}
+                </h2>
+                <p class="mb-4 text-sm text-text-secondary">
+                    Ámbito: <strong>{{ $replaceTarget->programUnit->name }}</strong>
+                    @if ($replaceTarget->activity)
+                        — {{ $replaceTarget->activity->name }}
+                    @else
+                        — Todo el programa
+                    @endif
+                    ({{ $replaceTarget->academicPeriod->name }})
+                </p>
+
+                <div class="mb-4">
+                    <label for="replace_user_id" class="field-label">Nuevo líder</label>
+                    <select
+                        id="replace_user_id"
+                        wire:model="replace_user_id"
+                        class="field-input"
+                        aria-invalid="{{ $errors->has('replace_user_id') ? 'true' : 'false' }}"
+                        aria-describedby="replace_user_id-error"
+                    >
+                        <option value="">Selecciona un usuario...</option>
+                        @foreach ($leaders as $leader)
+                            <option value="{{ $leader->id }}">{{ $leader->name }}</option>
+                        @endforeach
+                    </select>
+                    <x-field-error field="replace_user_id" />
+                    <p class="field-help">Si el usuario elegido todavía no tiene el rol Líder, se le asigna automáticamente.</p>
+                </div>
+
+                <div class="mb-4">
+                    <label for="replace_effective_date" class="field-label">Fecha efectiva</label>
+                    <input
+                        type="date"
+                        id="replace_effective_date"
+                        wire:model="replace_effective_date"
+                        class="field-input"
+                        aria-invalid="{{ $errors->has('replace_effective_date') ? 'true' : 'false' }}"
+                        aria-describedby="replace_effective_date-error"
+                    >
+                    <x-field-error field="replace_effective_date" />
+                    @if ($isReplacing)
+                        <p class="field-help">El liderazgo vigente finaliza el día anterior a esta fecha.</p>
+                    @endif
+                </div>
+
+                <div class="mb-6">
+                    <label for="replace_reason" class="field-label">Motivo (opcional)</label>
+                    <textarea
+                        id="replace_reason"
+                        wire:model="replace_reason"
+                        rows="3"
+                        class="field-input"
+                        aria-invalid="{{ $errors->has('replace_reason') ? 'true' : 'false' }}"
+                        aria-describedby="replace_reason-error"
+                    ></textarea>
+                    <x-field-error field="replace_reason" />
+                </div>
+
+                <div class="flex items-center justify-end gap-3">
+                    <button type="button" x-ref="replaceModalInitialFocus" wire:click="closeReplace" class="btn-secondary">Cancelar</button>
+                    <button type="button" wire:click="confirmReplace" wire:loading.attr="disabled" wire:target="confirmReplace" class="btn-primary">
+                        <span wire:loading.remove wire:target="confirmReplace">{{ $isReplacing ? 'Reemplazar' : 'Designar' }}</span>
+                        <span wire:loading wire:target="confirmReplace">Guardando...</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    @endif
 </div>
