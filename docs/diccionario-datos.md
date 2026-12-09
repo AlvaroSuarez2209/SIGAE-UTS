@@ -275,6 +275,15 @@ puntual) y periodo, con vigencia temporal.
 `teacher_assignment` concreta a partir de estas columnas + la fecha
 actual.
 
+**Agregada 2026-12-09 (segunda revisión de la directora, punto 5, fase
+C):** además de `LeadershipForm` (creación manual, un registro a la
+vez), ahora también `App\Services\TeacherImport\TeacherImportService`
+puede crear filas aquí desde la plantilla de Coordinación (columna
+«¿Es líder?» en «Sí» + misional/proceso + periodo + fecha desde) —
+siempre con `activity_id` y `ends_at` en `null` (alcance amplio,
+vigente), nunca duplicando una fila ya vigente para el mismo
+docente+misional/proceso+periodo.
+
 **Índice de rendimiento** (agregado 2026-09-25): `(user_id,
 academic_period_id, program_unit_id)` — usado por
 `User::leaderships()->where('academic_period_id', ...)` y por el `JOIN`
@@ -603,7 +612,8 @@ corrige esa nota frente a la versión anterior de este documento:
   especificación original tenía en mente; y no deja una fila de
   auditoría dedicada por archivo importado, solo la entrada genérica
   `created`/`updated` de `audit_logs` por cada fila procesada (vía el
-  trait `Auditable` de `User`).
+  trait `Auditable` de `User`, y desde 2026-12-09 también de
+  `Leadership` cuando la fila crea un liderazgo).
 - **`notifications`**: sigue sin existir esa tabla (ver nota en la
   sección anterior). **Corrección:** la nota anterior de este documento
   decía que "no se implementó un sistema de notificaciones push/email" —
@@ -643,3 +653,6 @@ corrige esa nota frente a la versión anterior de este documento:
 - **Formato**: se agregaron columnas explícitas de Nulo/Default en las
   tablas que antes solo tenían "Notas", para que esa información no
   dependiera de inferirla del código.
+- **`leaderships` (2026-12-09)**: se documenta que la importación
+  masiva de docentes ahora también puede crear filas aquí (antes solo
+  `LeadershipForm`).

@@ -110,12 +110,16 @@
                                 <td class="table-cell text-text-secondary">{{ ucfirst($row['data']['estado']) }}</td>
                                 <td class="table-cell text-text-secondary">{{ $actionLabels[$row['action']] ?? '—' }}</td>
                                 <td class="table-cell">
-                                    @if ($row['errors'] === [])
+                                    @if ($row['errors'] !== [])
+                                        <span class="text-status-error">{{ implode(' ', $row['errors']) }}</span>
+                                    @elseif ($row['warnings'] !== [])
+                                        <span class="inline-flex items-center gap-1 text-status-warning">
+                                            <x-icon name="alert-circle" class="h-4 w-4 shrink-0" /> {{ implode(' ', $row['warnings']) }}
+                                        </span>
+                                    @else
                                         <span class="inline-flex items-center gap-1 text-status-success">
                                             <x-icon name="check-circle" class="h-4 w-4 shrink-0" /> Válida
                                         </span>
-                                    @else
-                                        <span class="text-status-error">{{ implode(' ', $row['errors']) }}</span>
                                     @endif
                                 </td>
                             </tr>
@@ -149,16 +153,23 @@
         <div class="card space-y-6 p-6">
             <h2 class="text-lg font-semibold text-text-primary">Resumen de la importación</h2>
 
-            <div class="grid grid-cols-2 gap-5 sm:grid-cols-4">
+            <div class="grid grid-cols-2 gap-5 sm:grid-cols-5">
                 <x-kpi-card :value="$summary['created']" label="Creadas" color="success" icon="check-circle" />
                 <x-kpi-card :value="$summary['updated']" label="Actualizadas" color="primary" icon="pencil" />
                 <x-kpi-card :value="$summary['skipped']" label="Omitidas" color="neutral" />
                 <x-kpi-card :value="$summary['rejected']" label="Rechazadas" color="error" icon="x-circle" />
+                <x-kpi-card :value="$summary['warnings']" label="Con advertencia" color="warning" icon="alert-circle" />
             </div>
 
             @if ($summary['created'] > 0)
                 <p class="text-sm text-text-secondary">
                     Los docentes creados recibirán un correo para establecer su propia contraseña.
+                </p>
+            @endif
+
+            @if ($summary['warnings'] > 0)
+                <p class="text-sm text-text-secondary">
+                    {{ $summary['warnings'] }} fila(s) tuvieron una advertencia no bloqueante (ej. columnas de liderazgo diligenciadas con "¿Es líder?" en No o vacío) — ningún liderazgo se creó para esas filas. Revisa el detalle en el paso anterior antes de confiar en este resumen si necesitas saber cuáles.
                 </p>
             @endif
 

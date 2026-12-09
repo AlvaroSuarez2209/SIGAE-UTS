@@ -31,6 +31,12 @@ class TeacherImportRejectedRowsExport implements Export, FromArray, WithHeadings
             'roles',
             'estado',
             'tipo_vinculacion',
+            'fecha_inicio_vinculacion',
+            'fecha_fin_vinculacion',
+            'es_lider',
+            'misional_o_proceso',
+            'periodo',
+            'fecha_desde',
             'motivo_rechazo',
         ];
     }
@@ -50,6 +56,12 @@ class TeacherImportRejectedRowsExport implements Export, FromArray, WithHeadings
                 $data['roles'] ?? '',
                 $data['estado'] ?? '',
                 $data['tipo_vinculacion'] ?? '',
+                $data['fecha_inicio_vinculacion'] ?? '',
+                $data['fecha_fin_vinculacion'] ?? '',
+                $data['es_lider'] ?? '',
+                $data['misional_o_proceso'] ?? '',
+                $data['periodo'] ?? '',
+                $data['fecha_desde'] ?? '',
                 implode(' ', $row['errors']),
             ];
         }, $this->rejectedRows);

@@ -51,16 +51,16 @@ class TeacherImportTemplateDataSheet implements Export, FromArray, ShouldAutoSiz
 
     public function headings(): array
     {
-        return [...TeacherImportService::REQUIRED_HEADERS, TeacherImportService::EMPLOYMENT_TYPE_HEADER];
+        return [...TeacherImportService::REQUIRED_HEADERS, ...TeacherImportService::OPTIONAL_HEADERS];
     }
 
     public function array(): array
     {
         return [
-            // tipo_vinculacion queda vacío a propósito en el ejemplo: es
-            // una columna opcional, y una fila sin ella sigue siendo
-            // válida (ver TeacherImportService::EMPLOYMENT_TYPE_HEADER).
-            ['CC', '1234567890', 'Ana María Pérez Gómez', 'ana.perez@uts.edu.co', self::EXAMPLE_PROGRAM_PLACEHOLDER, 'Docente', 'Activo', ''],
+            // Las 7 columnas opcionales quedan vacías a propósito en el
+            // ejemplo: una fila sin ninguna de ellas sigue siendo válida
+            // (ver TeacherImportService::OPTIONAL_HEADERS).
+            ['CC', '1234567890', 'Ana María Pérez Gómez', 'ana.perez@uts.edu.co', self::EXAMPLE_PROGRAM_PLACEHOLDER, 'Docente', 'Activo', '', '', '', '', '', '', ''],
         ];
     }
 
@@ -95,11 +95,13 @@ class TeacherImportTemplateDataSheet implements Export, FromArray, ShouldAutoSiz
                     EmploymentType::cases()
                 ));
                 $employmentTypeValidation = $this->listValidation($employmentTypeOptions);
+                $isLeaderValidation = $this->listValidation('Sí,No');
 
                 for ($row = 2; $row <= $lastRow; $row++) {
                     $sheet->getCell("F{$row}")->setDataValidation(clone $rolesValidation);
                     $sheet->getCell("G{$row}")->setDataValidation(clone $estadoValidation);
                     $sheet->getCell("H{$row}")->setDataValidation(clone $employmentTypeValidation);
+                    $sheet->getCell("K{$row}")->setDataValidation(clone $isLeaderValidation);
                 }
             },
         ];

@@ -4,7 +4,9 @@ namespace Tests\Feature\Admin;
 
 use App\Enums\RoleName;
 use App\Livewire\Admin\Users\TeacherImportWizard;
+use App\Models\AcademicPeriod;
 use App\Models\AuditLog;
+use App\Models\Leadership;
 use App\Models\ProgramUnit;
 use App\Models\Role;
 use App\Models\User;
@@ -55,6 +57,21 @@ class TeacherImportWizardTest extends TestCase
     private function csvWithEmploymentType(array $rows): UploadedFile
     {
         $header = 'tipo_documento,numero_documento,nombre_completo,correo_institucional,codigo_programa,roles,estado,tipo_vinculacion';
+        $lines = array_map(fn (array $r) => implode(',', $r), $rows);
+
+        return UploadedFile::fake()->createWithContent('docentes.csv', implode("\n", [$header, ...$lines]));
+    }
+
+    /**
+     * Mismo encabezado que csvWithEmploymentType(), con las 6 columnas de
+     * la fase C (fechas de vinculación + bloque "¿Es líder?") agregadas al
+     * final — separado de las demás por el mismo motivo que
+     * csvWithEmploymentType(): no tocar ninguna prueba existente que ya
+     * cubre el caso de estas columnas ausentes.
+     */
+    private function csvWithLeadership(array $rows): UploadedFile
+    {
+        $header = 'tipo_documento,numero_documento,nombre_completo,correo_institucional,codigo_programa,roles,estado,tipo_vinculacion,fecha_inicio_vinculacion,fecha_fin_vinculacion,es_lider,misional_o_proceso,periodo,fecha_desde';
         $lines = array_map(fn (array $r) => implode(',', $r), $rows);
 
         return UploadedFile::fake()->createWithContent('docentes.csv', implode("\n", [$header, ...$lines]));
@@ -263,6 +280,171 @@ class TeacherImportWizardTest extends TestCase
             ->assertSet('summary.updated', 1);
 
         $this->assertSame('planta', $existing->fresh()->employment_type);
+    }
+
+    /**
+     * Segunda revisión de la directora, punto 5 (fase C) — tarea 4,
+     * primer caso: una fila válida con "¿Es líder?" en "Sí" crea el
+     * Leadership (alcance amplio, activity_id/ends_at null) y garantiza el
+     * rol Líder, aunque `roles` solo traiga Docente.
+     */
+    public function test_a_valid_leader_row_creates_the_leadership(): void
+    {
+        Notification::fake();
+
+        $coordination = $this->userWithRole(RoleName::Coordination);
+        $programUnit = ProgramUnit::factory()->create(['name' => 'Ingeniería de Sistemas']);
+        $period = AcademicPeriod::factory()->create(['name' => '2026-1']);
+
+        $file = $this->csvWithLeadership([
+            ['CC', '1', 'Docente Líder', 'lider@uts.edu.co', 'Ingeniería de Sistemas', 'Docente', 'Activo', 'Planta', '', '', 'Sí', 'Ingeniería de Sistemas', '2026-1', '2026-01-15'],
+        ]);
+
+        Livewire::actingAs($coordination)
+            ->test(TeacherImportWizard::class)
+            ->set('file', $file)
+            ->call('preview')
+            ->call('confirm')
+            ->assertSet('summary.created', 1)
+            ->assertSet('summary.rejected', 0);
+
+        $user = User::where('email', 'lider@uts.edu.co')->first();
+        $this->assertTrue($user->roles->pluck('name')->contains(RoleName::Leader->value));
+
+        $leadership = Leadership::where('user_id', $user->id)->first();
+        $this->assertNotNull($leadership);
+        $this->assertSame($programUnit->id, $leadership->program_unit_id);
+        $this->assertSame($period->id, $leadership->academic_period_id);
+        $this->assertSame('2026-01-15', $leadership->starts_at->format('Y-m-d'));
+        $this->assertNull($leadership->activity_id);
+        $this->assertNull($leadership->ends_at);
+    }
+
+    /**
+     * Segunda caso: "¿Es líder?" en "No" nunca crea el liderazgo, aunque
+     * las otras 3 columnas traigan valores — solo se avisa en el reporte,
+     * no se rechaza la fila.
+     */
+    public function test_a_no_leader_row_does_not_create_a_leadership_but_warns(): void
+    {
+        Notification::fake();
+
+        $coordination = $this->userWithRole(RoleName::Coordination);
+        ProgramUnit::factory()->create(['name' => 'Ingeniería de Sistemas']);
+        AcademicPeriod::factory()->create(['name' => '2026-1']);
+
+        $file = $this->csvWithLeadership([
+            ['CC', '1', 'Docente No Líder', 'nolider@uts.edu.co', 'Ingeniería de Sistemas', 'Docente', 'Activo', 'Planta', '', '', 'No', 'Ingeniería de Sistemas', '2026-1', '2026-01-15'],
+        ]);
+
+        $component = Livewire::actingAs($coordination)
+            ->test(TeacherImportWizard::class)
+            ->set('file', $file)
+            ->call('preview');
+
+        $this->assertNotEmpty($component->get('rows')[0]['warnings']);
+
+        $component->call('confirm')
+            ->assertSet('summary.created', 1)
+            ->assertSet('summary.warnings', 1);
+
+        $user = User::where('email', 'nolider@uts.edu.co')->first();
+        $this->assertFalse($user->roles->pluck('name')->contains(RoleName::Leader->value));
+        $this->assertSame(0, Leadership::where('user_id', $user->id)->count());
+    }
+
+    /**
+     * Tercer caso: "Sí" sin misional/proceso se rechaza con su mensaje
+     * específico (no uno genérico) — la fila nunca se guarda.
+     */
+    public function test_an_incomplete_leader_row_is_rejected_with_its_message(): void
+    {
+        $coordination = $this->userWithRole(RoleName::Coordination);
+        ProgramUnit::factory()->create(['name' => 'Ingeniería de Sistemas']);
+        AcademicPeriod::factory()->create(['name' => '2026-1']);
+
+        $file = $this->csvWithLeadership([
+            ['CC', '1', 'Docente Incompleto', 'incompleto@uts.edu.co', 'Ingeniería de Sistemas', 'Docente', 'Activo', 'Planta', '', '', 'Sí', '', '2026-1', '2026-01-15'],
+        ]);
+
+        $rows = Livewire::actingAs($coordination)
+            ->test(TeacherImportWizard::class)
+            ->set('file', $file)
+            ->call('preview')
+            ->get('rows');
+
+        $this->assertSame('reject', $rows[0]['action']);
+        $this->assertContains('Para crear el liderazgo debes indicar la misional o proceso.', $rows[0]['errors']);
+        $this->assertDatabaseMissing('users', ['email' => 'incompleto@uts.edu.co']);
+    }
+
+    /**
+     * Cuarto caso: reimportar el mismo archivo no duplica el Leadership
+     * (idempotente) — la segunda vuelta resuelve a "Sin cambios".
+     */
+    public function test_reimporting_the_same_leader_row_does_not_duplicate_the_leadership(): void
+    {
+        Notification::fake();
+
+        $coordination = $this->userWithRole(RoleName::Coordination);
+        ProgramUnit::factory()->create(['name' => 'Ingeniería de Sistemas']);
+        AcademicPeriod::factory()->create(['name' => '2026-1']);
+
+        $file = $this->csvWithLeadership([
+            ['CC', '1', 'Docente Líder', 'lider@uts.edu.co', 'Ingeniería de Sistemas', 'Docente', 'Activo', 'Planta', '', '', 'Sí', 'Ingeniería de Sistemas', '2026-1', '2026-01-15'],
+        ]);
+
+        Livewire::actingAs($coordination)
+            ->test(TeacherImportWizard::class)
+            ->set('file', $file)
+            ->call('preview')
+            ->call('confirm');
+
+        $user = User::where('email', 'lider@uts.edu.co')->first();
+        $this->assertSame(1, Leadership::where('user_id', $user->id)->count());
+
+        $secondFile = $this->csvWithLeadership([
+            ['CC', '1', 'Docente Líder', 'lider@uts.edu.co', 'Ingeniería de Sistemas', 'Docente', 'Activo', 'Planta', '', '', 'Sí', 'Ingeniería de Sistemas', '2026-1', '2026-01-15'],
+        ]);
+
+        Livewire::actingAs($coordination)
+            ->test(TeacherImportWizard::class)
+            ->set('file', $secondFile)
+            ->call('preview')
+            ->call('confirm')
+            ->assertSet('summary.created', 0)
+            ->assertSet('summary.updated', 0)
+            ->assertSet('summary.skipped', 1);
+
+        $this->assertSame(1, Leadership::where('user_id', $user->id)->count());
+    }
+
+    /**
+     * Quinto caso: las fechas de vinculación (columnas nuevas, distintas
+     * de las del liderazgo) se guardan en el usuario creado.
+     */
+    public function test_employment_dates_are_saved_on_create(): void
+    {
+        Notification::fake();
+
+        $coordination = $this->userWithRole(RoleName::Coordination);
+        ProgramUnit::factory()->create(['name' => 'Ingeniería de Sistemas']);
+
+        $file = $this->csvWithLeadership([
+            ['CC', '1', 'Docente 4M', 'cuatromeses@uts.edu.co', 'Ingeniería de Sistemas', 'Docente', 'Activo', 'Tiempo completo 4M', '2026-02-01', '2026-05-30', '', '', '', ''],
+        ]);
+
+        Livewire::actingAs($coordination)
+            ->test(TeacherImportWizard::class)
+            ->set('file', $file)
+            ->call('preview')
+            ->call('confirm')
+            ->assertSet('summary.created', 1)
+            ->assertSet('summary.rejected', 0);
+
+        $user = User::where('email', 'cuatromeses@uts.edu.co')->first();
+        $this->assertSame('2026-02-01', $user->employment_starts_at->format('Y-m-d'));
+        $this->assertSame('2026-05-30', $user->employment_ends_at->format('Y-m-d'));
     }
 
     public function test_a_row_matching_an_existing_user_updates_it_instead_of_creating_a_duplicate(): void
@@ -520,11 +702,13 @@ class TeacherImportWizardTest extends TestCase
         $this->assertCount(3, $exportedRows);
         // Columnas: fila, tipo_documento, numero_documento, nombre_completo,
         // correo_institucional, codigo_programa, roles, estado,
-        // tipo_vinculacion, motivo_rechazo (índice 9).
+        // tipo_vinculacion, fecha_inicio_vinculacion, fecha_fin_vinculacion,
+        // es_lider, misional_o_proceso, periodo, fecha_desde,
+        // motivo_rechazo (índice 15).
         $this->assertSame(['4', '5', '6'], array_column($exportedRows, 0));
-        $this->assertStringContainsString('duplicado dentro del archivo', $exportedRows[0][9]);
-        $this->assertStringContainsString('duplicado dentro del archivo', $exportedRows[1][9]);
-        $this->assertStringContainsString('correo electrónico válida', $exportedRows[2][9]);
+        $this->assertStringContainsString('duplicado dentro del archivo', $exportedRows[0][15]);
+        $this->assertStringContainsString('duplicado dentro del archivo', $exportedRows[1][15]);
+        $this->assertStringContainsString('correo electrónico válida', $exportedRows[2][15]);
 
         unlink($tmpPath);
     }

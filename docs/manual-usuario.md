@@ -91,6 +91,30 @@ seguimiento. Desde el menú puede acceder a:
   semana (2.400 min); Medio tiempo (11M y 4M) en 20 horas de 60 min
   (1.200 min). El tipo de vinculación de cada docente se asigna desde
   Usuarios.
+- **Usuarios** (menú "Usuarios", botón "Importar docentes" — exclusivo
+  de Coordinación, sin acceso para Administrador): carga masiva de
+  cuentas Docente/Líder/Auditor desde una plantilla Excel descargable.
+  Columnas obligatorias: tipo y número de documento, nombre completo,
+  correo institucional, código de programa, roles y estado. Columnas
+  opcionales, que una fila puede dejar en blanco sin afectar su validez
+  (y que, al dejarlas en blanco en una actualización, nunca borran el
+  valor que esa persona ya tenía): tipo de vinculación (con fecha de
+  inicio y fin — obligatorias solo para los tipos de 4 meses); y el
+  bloque «¿Es líder?» — en «Sí» exige además la misional o proceso que
+  lidera, el periodo y la fecha desde, y crea el liderazgo
+  correspondiente (alcance todo el programa, vigente, sin fecha de fin)
+  además de garantizar el rol Líder aunque la columna de roles no lo
+  incluya; en «No» o vacío nunca crea ningún liderazgo, aunque de todos
+  modos lleguen valores en esas 3 columnas (se avisa en el resumen, sin
+  bloquear la fila). Antes de confirmar se muestra una vista previa fila
+  por fila con su validación; al confirmar, un resumen de
+  creadas/actualizadas/sin cambios/rechazadas/con advertencia, y un
+  reporte descargable solo de las filas rechazadas con su motivo
+  específico. Un documento o correo que ya existe se trata como
+  actualización, nunca como duplicado; reimportar el mismo archivo no
+  vuelve a crear nada (ni cuentas ni liderazgos) si no hay cambios
+  reales. Las cuentas creadas reciben un correo para fijar su propia
+  contraseña.
 - **Líderes**: asignar uno o varios líderes a una actividad puntual o a
   todo un programa, con fecha de inicio y fin de su vigencia.
 - **Entregables** y **Plantillas de entregables**: crear entregables

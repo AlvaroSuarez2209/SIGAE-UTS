@@ -4,9 +4,12 @@ namespace App\Services\TeacherImport;
 
 use App\Enums\EmploymentType;
 use App\Enums\RoleName;
+use App\Models\AcademicPeriod;
+use App\Models\Leadership;
 use App\Models\ProgramUnit;
 use App\Models\Role;
 use App\Models\User;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -81,6 +84,42 @@ class TeacherImportService
     public const EMPLOYMENT_TYPE_HEADER = 'tipo_vinculacion';
 
     /**
+     * Segunda revisión de la directora, punto 5 (fase C): 6 columnas más,
+     * todas opcionales igual que EMPLOYMENT_TYPE_HEADER — vacías o
+     * ausentes, la fila sigue siendo válida. Las 2 primeras acompañan a
+     * tipo_vinculacion (obligatorias solo si esta resuelve a un tipo de 4
+     * meses, ver validateRow()); las 4 siguientes son el bloque "¿Es
+     * líder?", independiente del rol "Líder" de la columna `roles`: hoy
+     * ese rol se puede marcar sin que quede configurado NINGÚN ámbito real
+     * de responsabilidad (misional/proceso + periodo), que es justo lo que
+     * resuelve este bloque — ver ensureLeadership().
+     */
+    public const EMPLOYMENT_STARTS_AT_HEADER = 'fecha_inicio_vinculacion';
+
+    public const EMPLOYMENT_ENDS_AT_HEADER = 'fecha_fin_vinculacion';
+
+    public const IS_LEADER_HEADER = 'es_lider';
+
+    public const LEADERSHIP_PROGRAM_UNIT_HEADER = 'misional_o_proceso';
+
+    public const LEADERSHIP_PERIOD_HEADER = 'periodo';
+
+    public const LEADERSHIP_STARTS_AT_HEADER = 'fecha_desde';
+
+    /**
+     * @var array<int, string>
+     */
+    public const OPTIONAL_HEADERS = [
+        self::EMPLOYMENT_TYPE_HEADER,
+        self::EMPLOYMENT_STARTS_AT_HEADER,
+        self::EMPLOYMENT_ENDS_AT_HEADER,
+        self::IS_LEADER_HEADER,
+        self::LEADERSHIP_PROGRAM_UNIT_HEADER,
+        self::LEADERSHIP_PERIOD_HEADER,
+        self::LEADERSHIP_STARTS_AT_HEADER,
+    ];
+
+    /**
      * @param  Collection<int, Collection<string, mixed>>  $rows
      * @return array<int, array<string, mixed>>
      */
@@ -102,14 +141,20 @@ class TeacherImportService
         $programUnits = ProgramUnit::query()->where('is_active', true)->pluck('name', 'id');
         $roleLabels = Role::query()->pluck('label', 'name');
 
+        // Fase C: mismo criterio que LeadershipForm::save() — un liderazgo
+        // solo se puede crear en un periodo en planeación o activo, nunca
+        // en uno cerrado/archivado. Un periodo que exista pero esté
+        // cerrado se trata igual que uno inexistente (ver validateRow()).
+        $academicPeriods = AcademicPeriod::query()->whereIn('status', ['planning', 'active'])->pluck('name', 'id');
+
         return $normalizedRows
-            ->map(fn ($data, $index) => $this->validateRow($index + 2, $data, $documentCounts, $emailCounts, $programUnits, $roleLabels))
+            ->map(fn ($data, $index) => $this->validateRow($index + 2, $data, $documentCounts, $emailCounts, $programUnits, $roleLabels, $academicPeriods))
             ->all();
     }
 
     private function normalizeRawRow(array $raw): array
     {
-        return [
+        $data = [
             'tipo_documento' => Str::upper(trim((string) ($raw['tipo_documento'] ?? ''))),
             'numero_documento' => trim((string) ($raw['numero_documento'] ?? '')),
             'nombre_completo' => trim((string) ($raw['nombre_completo'] ?? '')),
@@ -117,11 +162,16 @@ class TeacherImportService
             'codigo_programa' => trim((string) ($raw['codigo_programa'] ?? '')),
             'roles' => trim((string) ($raw['roles'] ?? '')),
             'estado' => Str::lower(trim((string) ($raw['estado'] ?? ''))),
-            self::EMPLOYMENT_TYPE_HEADER => trim((string) ($raw[self::EMPLOYMENT_TYPE_HEADER] ?? '')),
         ];
+
+        foreach (self::OPTIONAL_HEADERS as $header) {
+            $data[$header] = trim((string) ($raw[$header] ?? ''));
+        }
+
+        return $data;
     }
 
-    private function validateRow(int $rowNumber, array $data, Collection $documentCounts, Collection $emailCounts, Collection $programUnits, Collection $roleLabels): array
+    private function validateRow(int $rowNumber, array $data, Collection $documentCounts, Collection $emailCounts, Collection $programUnits, Collection $roleLabels, Collection $academicPeriods): array
     {
         $validator = Validator::make($data, [
             'tipo_documento' => ['required', Rule::in(self::DOCUMENT_TYPES)],
@@ -194,16 +244,124 @@ class TeacherImportService
             }
         }
 
+        // Fase C: fechas de vinculación — mismo criterio "opcional, nunca
+        // borra si se deja en blanco" que tipo_vinculacion, pero
+        // obligatorias (ambas) cuando la fila resuelve a un tipo de 4
+        // meses, mismo criterio que UserForm::employmentTypeRequiresDates().
+        $employmentStartsAtRaw = $data[self::EMPLOYMENT_STARTS_AT_HEADER];
+        $employmentEndsAtRaw = $data[self::EMPLOYMENT_ENDS_AT_HEADER];
+        $employmentStartsAtProvided = $employmentStartsAtRaw !== '';
+        $employmentEndsAtProvided = $employmentEndsAtRaw !== '';
+        $resolvedEmploymentStartsAt = null;
+        $resolvedEmploymentEndsAt = null;
+
+        if ($employmentStartsAtProvided) {
+            $resolvedEmploymentStartsAt = $this->parseDate($employmentStartsAtRaw);
+
+            if ($resolvedEmploymentStartsAt === null) {
+                $errors[] = "La fecha de inicio de vinculación \"{$employmentStartsAtRaw}\" no es una fecha válida.";
+            }
+        }
+
+        if ($employmentEndsAtProvided) {
+            $resolvedEmploymentEndsAt = $this->parseDate($employmentEndsAtRaw);
+
+            if ($resolvedEmploymentEndsAt === null) {
+                $errors[] = "La fecha de fin de vinculación \"{$employmentEndsAtRaw}\" no es una fecha válida.";
+            }
+        }
+
+        if ($resolvedEmploymentStartsAt !== null && $resolvedEmploymentEndsAt !== null
+            && Carbon::parse($resolvedEmploymentEndsAt)->lt(Carbon::parse($resolvedEmploymentStartsAt))) {
+            $errors[] = 'La fecha de fin de vinculación no puede ser anterior a la fecha de inicio.';
+        }
+
+        if ($resolvedEmploymentType !== null && EmploymentType::from($resolvedEmploymentType)->isFourMonth()
+            && (! $employmentStartsAtProvided || ! $employmentEndsAtProvided)) {
+            $errors[] = 'La vinculación de 4 meses requiere fecha de inicio y fecha de fin de vinculación.';
+        }
+
+        // Fase C: "¿Es líder?" — independiente del rol "Líder" de la
+        // columna `roles` (ver docblock de las constantes de cabecera):
+        // "Sí" exige misional/proceso + periodo + fecha desde, resueltos
+        // contra catálogos reales; "No" (o vacía) nunca crea liderazgo,
+        // con un aviso no bloqueante si de todos modos llegaron valores en
+        // esas 3 columnas (para que no parezcan ignorados en silencio).
+        $warnings = [];
+        $wantsLeadership = false;
+        $leadershipProgramUnitId = null;
+        $leadershipAcademicPeriodId = null;
+        $resolvedLeadershipStartsAt = null;
+
+        $isLeaderRaw = $data[self::IS_LEADER_HEADER];
+        $leadershipProgramUnitRaw = $data[self::LEADERSHIP_PROGRAM_UNIT_HEADER];
+        $leadershipPeriodRaw = $data[self::LEADERSHIP_PERIOD_HEADER];
+        $leadershipStartsAtRaw = $data[self::LEADERSHIP_STARTS_AT_HEADER];
+        $leadershipFieldsHaveLeftoverValues = $leadershipProgramUnitRaw !== '' || $leadershipPeriodRaw !== '' || $leadershipStartsAtRaw !== '';
+
+        if ($isLeaderRaw !== '') {
+            $normalizedIsLeader = $this->normalizeLoose($isLeaderRaw);
+
+            if (! in_array($normalizedIsLeader, ['si', 'no'], true)) {
+                $errors[] = "El valor \"{$isLeaderRaw}\" de ¿Es líder? no es válido (debe ser Sí o No).";
+            } elseif ($normalizedIsLeader === 'si') {
+                $wantsLeadership = true;
+
+                if ($leadershipProgramUnitRaw === '') {
+                    $errors[] = 'Para crear el liderazgo debes indicar la misional o proceso.';
+                } else {
+                    $leadershipProgramUnitId = $this->matchByNormalizedName($programUnits, $leadershipProgramUnitRaw);
+
+                    if ($leadershipProgramUnitId === null) {
+                        $errors[] = "La misional o proceso \"{$leadershipProgramUnitRaw}\" no existe entre los programas académicos activos.";
+                    }
+                }
+
+                if ($leadershipPeriodRaw === '') {
+                    $errors[] = 'Para crear el liderazgo debes indicar el periodo.';
+                } else {
+                    $leadershipAcademicPeriodId = $this->matchByNormalizedName($academicPeriods, $leadershipPeriodRaw);
+
+                    if ($leadershipAcademicPeriodId === null) {
+                        $errors[] = "El periodo \"{$leadershipPeriodRaw}\" no existe entre los periodos en planeación o activos.";
+                    }
+                }
+
+                if ($leadershipStartsAtRaw === '') {
+                    $errors[] = 'Para crear el liderazgo debes indicar la fecha desde.';
+                } else {
+                    $resolvedLeadershipStartsAt = $this->parseDate($leadershipStartsAtRaw);
+
+                    if ($resolvedLeadershipStartsAt === null) {
+                        $errors[] = "La fecha desde \"{$leadershipStartsAtRaw}\" no es una fecha válida.";
+                    }
+                }
+            } elseif ($leadershipFieldsHaveLeftoverValues) {
+                $warnings[] = '¿Es líder? está en "No": se ignoraron la misional/proceso, el periodo y/o la fecha desde — no se creó ningún liderazgo.';
+            }
+        } elseif ($leadershipFieldsHaveLeftoverValues) {
+            $warnings[] = '¿Es líder? está vacío: se ignoraron la misional/proceso, el periodo y/o la fecha desde — no se creó ningún liderazgo.';
+        }
+
         $row = [
             'row_number' => $rowNumber,
             'data' => $data,
             'errors' => $errors,
+            'warnings' => $warnings,
             'action' => null,
             'existing_user_id' => null,
             'resolved_role_names' => $resolvedRoleNames,
             'resolved_program_unit_id' => $programUnitId,
             'resolved_employment_type' => $resolvedEmploymentType,
             'employment_type_provided' => $employmentTypeProvided,
+            'resolved_employment_starts_at' => $resolvedEmploymentStartsAt,
+            'employment_starts_at_provided' => $employmentStartsAtProvided,
+            'resolved_employment_ends_at' => $resolvedEmploymentEndsAt,
+            'employment_ends_at_provided' => $employmentEndsAtProvided,
+            'wants_leadership' => $wantsLeadership,
+            'resolved_leadership_program_unit_id' => $leadershipProgramUnitId,
+            'resolved_leadership_academic_period_id' => $leadershipAcademicPeriodId,
+            'resolved_leadership_starts_at' => $resolvedLeadershipStartsAt,
             'is_active' => $data['estado'] === 'activo',
         ];
 
@@ -249,16 +407,57 @@ class TeacherImportService
         $row['existing_user_id'] = $existing->id;
 
         $currentRoleNames = $existing->roles->pluck('name')->sort()->values()->all();
-        $incomingRoleNames = collect($row['resolved_role_names'])->sort()->values()->all();
+        // Fase C: "Es líder" = "Sí" garantiza el rol Líder sin importar lo
+        // que traiga la columna `roles` (ver commitRow()) — se incluye
+        // aquí también, o una fila que solo agrega esa garantía (sin
+        // tocar ningún otro atributo) se marcaría "Sin cambios" y
+        // commitRow() nunca llegaría a sincronizar roles ni a crear el
+        // liderazgo.
+        $incomingRoleNames = collect($row['resolved_role_names'])
+            ->when($row['wants_leadership'], fn ($roles) => $roles->push(RoleName::Leader->value))
+            ->unique()
+            ->sort()
+            ->values()
+            ->all();
 
         $noChanges = $existing->name === $data['nombre_completo']
             && $existing->document_type === $data['tipo_documento']
             && $existing->program_unit_id === $row['resolved_program_unit_id']
             && (! $row['employment_type_provided'] || $existing->employment_type === $row['resolved_employment_type'])
+            && (! $row['employment_starts_at_provided'] || $this->sameDate($existing->employment_starts_at, $row['resolved_employment_starts_at']))
+            && (! $row['employment_ends_at_provided'] || $this->sameDate($existing->employment_ends_at, $row['resolved_employment_ends_at']))
             && $existing->is_active === $row['is_active']
-            && $currentRoleNames === $incomingRoleNames;
+            && $currentRoleNames === $incomingRoleNames
+            && $this->leadershipAlreadySatisfied($existing, $row);
 
         $row['action'] = $noChanges ? 'skip' : 'update';
+    }
+
+    private function sameDate(?\DateTimeInterface $existing, ?string $incoming): bool
+    {
+        return ($existing?->format('Y-m-d')) === $incoming;
+    }
+
+    /**
+     * Si la fila no pide liderazgo, nunca es un obstáculo para "Sin
+     * cambios". Si lo pide, solo lo es cuando ya existe un liderazgo
+     * equivalente vigente (mismo criterio de ensureLeadership()) — de lo
+     * contrario, aunque ningún atributo del usuario cambie, la fila debe
+     * seguir resolviendo a "Actualizar" para que commitRow() se ejecute y
+     * de verdad lo cree.
+     */
+    private function leadershipAlreadySatisfied(User $existing, array $row): bool
+    {
+        if (! $row['wants_leadership']) {
+            return true;
+        }
+
+        return Leadership::where('user_id', $existing->id)
+            ->where('program_unit_id', $row['resolved_leadership_program_unit_id'])
+            ->where('academic_period_id', $row['resolved_leadership_academic_period_id'])
+            ->whereNull('activity_id')
+            ->whereNull('ends_at')
+            ->exists();
     }
 
     private function normalizeExact(string $value): string
@@ -269,6 +468,22 @@ class TeacherImportService
     private function normalizeLoose(string $value): string
     {
         return Str::lower(Str::ascii(trim($value)));
+    }
+
+    /**
+     * Devuelve la fecha en formato Y-m-d, o null si $value no es una
+     * fecha válida — mismo criterio de validación ('date') que el resto
+     * del sistema (UserForm, LeadershipForm, DeliverableForm), aplicado
+     * aquí a mano porque esta fila todavía no pasa por el Validator de
+     * Laravel en bloque.
+     */
+    private function parseDate(string $value): ?string
+    {
+        if (Validator::make(['value' => $value], ['value' => ['date']])->fails()) {
+            return null;
+        }
+
+        return Carbon::parse($value)->format('Y-m-d');
     }
 
     private function matchByNormalizedName(Collection $namesById, string $value): ?int
@@ -318,7 +533,7 @@ class TeacherImportService
      */
     public function commit(array $rows): array
     {
-        $summary = ['created' => 0, 'updated' => 0, 'skipped' => 0, 'rejected' => 0, 'rejected_rows' => []];
+        $summary = ['created' => 0, 'updated' => 0, 'skipped' => 0, 'rejected' => 0, 'rejected_rows' => [], 'warnings' => 0];
 
         foreach ($rows as $row) {
             if ($row['errors'] !== []) {
@@ -337,6 +552,12 @@ class TeacherImportService
                 $summary['rejected_rows'][] = $row;
 
                 continue;
+            }
+
+            // Fase C: "avisa en el reporte" — se cuenta sin importar la
+            // acción (Crear/Actualizar/Sin cambios), nunca bloquea nada.
+            if ($row['warnings'] !== []) {
+                $summary['warnings']++;
             }
 
             // Bug "al subir dos veces un archivo idéntico, la vista previa
@@ -396,6 +617,14 @@ class TeacherImportService
             $attributes['employment_type'] = $row['resolved_employment_type'];
         }
 
+        if ($row['employment_starts_at_provided']) {
+            $attributes['employment_starts_at'] = $row['resolved_employment_starts_at'];
+        }
+
+        if ($row['employment_ends_at_provided']) {
+            $attributes['employment_ends_at'] = $row['resolved_employment_ends_at'];
+        }
+
         if ($row['existing_user_id']) {
             $user = User::findOrFail($row['existing_user_id']);
             $user->update($attributes);
@@ -406,9 +635,45 @@ class TeacherImportService
             $action = 'create';
         }
 
-        $roleIds = Role::whereIn('name', $row['resolved_role_names'])->pluck('id');
+        // Fase C: "Es líder" = "Sí" garantiza el rol Líder sin importar lo
+        // que traiga `roles` — ver resolveAction(), que ya anticipa este
+        // mismo merge para que "Sin cambios" no quede mal resuelto.
+        $roleNames = $row['wants_leadership']
+            ? array_unique([...$row['resolved_role_names'], RoleName::Leader->value])
+            : $row['resolved_role_names'];
+        $roleIds = Role::whereIn('name', $roleNames)->pluck('id');
         $user->roles()->sync($roleIds);
 
+        $this->ensureLeadership($user, $row);
+
         return $action;
+    }
+
+    /**
+     * Idempotente: nunca duplica un liderazgo ya vigente para el mismo
+     * docente+misional/proceso+periodo (mismo criterio que
+     * leadershipAlreadySatisfied()). Siempre activity_id null y ends_at
+     * null — un liderazgo creado por importación masiva es de alcance
+     * amplio (todo el programa, nunca una actividad puntual) y abierto,
+     * igual que LeadershipForm permite crear a mano.
+     */
+    private function ensureLeadership(User $user, array $row): void
+    {
+        if (! $row['wants_leadership']) {
+            return;
+        }
+
+        if ($this->leadershipAlreadySatisfied($user, $row)) {
+            return;
+        }
+
+        Leadership::create([
+            'user_id' => $user->id,
+            'activity_id' => null,
+            'program_unit_id' => $row['resolved_leadership_program_unit_id'],
+            'academic_period_id' => $row['resolved_leadership_academic_period_id'],
+            'starts_at' => $row['resolved_leadership_starts_at'],
+            'ends_at' => null,
+        ]);
     }
 }
