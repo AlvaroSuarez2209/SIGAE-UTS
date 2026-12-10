@@ -7,6 +7,7 @@ use App\Models\ProgramUnit;
 use App\Models\Role;
 use App\Models\User;
 use App\Services\Import\ColumnGuide;
+use App\Services\Import\ColumnRequirement;
 use App\Services\Import\SharedColumnGuides;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -71,7 +72,7 @@ class AdminImportService
             $shared['codigo_programa'],
             new ColumnGuide(
                 header: 'roles',
-                required: true,
+                requirement: ColumnRequirement::Required,
                 notice: 'Administrador, Coordinación o ambos',
                 whatToWrite: 'Administrador, Coordinación, o ambos separados por coma.',
                 example: 'Coordinación',
@@ -84,17 +85,55 @@ class AdminImportService
     /**
      * Ver TeacherImportService::rejectionReasons() — mismo criterio.
      *
-     * @return list<string>
+     * @return list<array{message: string, fix: string}>
      */
     public static function rejectionReasons(): array
     {
         return [
-            'Una columna obligatoria vacía, o con un valor que no pasa su regla (ej. "El campo correo institucional debe ser una dirección de correo electrónico válida.").',
-            'El número de documento está duplicado dentro del archivo.',
-            'El correo institucional está duplicado dentro del archivo.',
-            'El código de programa "<valor>" no existe en los programas académicos registrados.',
-            'El rol "<valor>" no es válido para esta importación (solo se permite Administrador y/o Coordinación).',
-            'El número de documento y el correo corresponden a usuarios distintos ya registrados.',
+            ['message' => 'Una columna obligatoria está vacía, o su valor no pasa su regla de formato (ej. un correo sin "@").', 'fix' => 'Revisa la columna que señala el error y compárala con "Qué escribir" en la tabla anterior.'],
+            ['message' => 'El número de documento está duplicado dentro del archivo.', 'fix' => 'Verifica que cada persona aparezca una sola vez; borra o corrige la fila repetida.'],
+            ['message' => 'El correo institucional está duplicado dentro del archivo.', 'fix' => 'Verifica que cada persona aparezca una sola vez; borra o corrige la fila repetida.'],
+            ['message' => 'El código de programa "<valor>" no existe en los programas académicos registrados.', 'fix' => 'Escribe el nombre exacto de un programa activo de Catálogos > Programas académicos.'],
+            ['message' => 'El rol "<valor>" no es válido para esta importación (solo se permite Administrador y/o Coordinación).', 'fix' => 'Usa solo Administrador y/o Coordinación, separados por coma si es más de uno.'],
+            ['message' => 'El número de documento y el correo corresponden a usuarios distintos ya registrados.', 'fix' => 'Revisa que el documento y el correo correspondan a la misma persona ya existente, o usa datos nuevos.'],
+        ];
+    }
+
+    /**
+     * Los escenarios de ejemplo de "Ejemplo de fila completa" en
+     * AdminImportInstructionsSheet — valores en el mismo orden que
+     * columnGuides(). No se usan en la fila de ejemplo real de
+     * AdminImportTemplateDataSheet.
+     *
+     * @return list<array{label: string, values: array<string, string>}>
+     */
+    public static function exampleScenarios(): array
+    {
+        return [
+            [
+                'label' => 'Administrador',
+                'values' => [
+                    'tipo_documento' => 'CC',
+                    'numero_documento' => '1000500060',
+                    'nombre_completo' => 'Sandra Pardo Molina',
+                    'correo_institucional' => 'sandra.pardo@uts.edu.co',
+                    'codigo_programa' => 'Ingeniería de Sistemas',
+                    'roles' => 'Administrador',
+                    'estado' => 'Activo',
+                ],
+            ],
+            [
+                'label' => 'Coordinación',
+                'values' => [
+                    'tipo_documento' => 'CC',
+                    'numero_documento' => '1000600070',
+                    'nombre_completo' => 'Jorge Peña Vargas',
+                    'correo_institucional' => 'jorge.pena@uts.edu.co',
+                    'codigo_programa' => 'Ingeniería de Sistemas',
+                    'roles' => 'Coordinación',
+                    'estado' => 'Activo',
+                ],
+            ],
         ];
     }
 

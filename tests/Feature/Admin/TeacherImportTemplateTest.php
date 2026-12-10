@@ -81,44 +81,37 @@ class TeacherImportTemplateTest extends TestCase
 
         $this->assertNotNull($sheet);
 
-        // Fila 1: avisos en rojo sobre fondo suave (mejora de usabilidad,
-        // "fila roja") — el encabezado real queda en la fila 2.
-        $this->assertSame(
-            'Lee la hoja Instrucciones. Borra las filas de ejemplo antes de importar.',
-            $sheet->getCell('A1')->getValue()
-        );
-        $this->assertTrue($sheet->getStyle('A1')->getAlignment()->getWrapText());
+        // Los encabezados viven en la fila 1 (sin fila de avisos encima):
+        // ajuste tras la segunda revisión de la directora, que pidió
+        // quitar la fila roja y volver a dejar los encabezados en la fila
+        // 1, manteniendo la detección flexible de encabezados en el
+        // importador por compatibilidad con archivos antiguos.
+        $this->assertTrue($sheet->getStyle('A1')->getFont()->getBold());
+        $this->assertSame('FFFFFF', $sheet->getStyle('A1')->getFont()->getColor()->getRGB());
         $this->assertNotEmpty($sheet->getStyle('A1')->getFill()->getStartColor()->getRGB());
 
-        $this->assertTrue($sheet->getStyle('A2')->getFont()->getBold());
-        $this->assertSame('FFFFFF', $sheet->getStyle('A2')->getFont()->getColor()->getRGB());
-        $this->assertNotEmpty($sheet->getStyle('A2')->getFill()->getStartColor()->getRGB());
+        $this->assertSame('A2', $sheet->getFreezePane());
 
-        $this->assertSame('A3', $sheet->getFreezePane());
-
-        // ShouldAutoSize calcula y graba el ancho real de cada columna al
-        // guardar el archivo (PhpSpreadsheet no deja la bandera "auto" viva
-        // en el .xlsx resultante, graba el valor ya calculado) — por eso se
-        // verifica el ancho resultante, no una bandera. El ancho por
-        // defecto de PhpSpreadsheet para una columna sin ajustar es ~8.43;
+        // Anchos fijos (no ShouldAutoSize) — ver tarea 1 del encargo:
         // "codigo_programa" (la columna que se veía cortada) debe quedar
-        // visiblemente más ancha que eso.
-        $this->assertGreaterThan(15, $sheet->getColumnDimension('E')->getWidth());
+        // en un ancho razonable, no en el valor por defecto de ~8.43.
+        $this->assertGreaterThanOrEqual(18, $sheet->getColumnDimension('E')->getWidth());
+        $this->assertLessThanOrEqual(30, $sheet->getColumnDimension('E')->getWidth());
 
-        $this->assertNotNull($sheet->getCell('F3')->getDataValidation());
-        $this->assertStringContainsString('Docente', $sheet->getCell('F3')->getDataValidation()->getFormula1());
-        $this->assertNotNull($sheet->getCell('G3')->getDataValidation());
-        $this->assertStringContainsString('Activo', $sheet->getCell('G3')->getDataValidation()->getFormula1());
+        $this->assertNotNull($sheet->getCell('F2')->getDataValidation());
+        $this->assertStringContainsString('Docente', $sheet->getCell('F2')->getDataValidation()->getFormula1());
+        $this->assertNotNull($sheet->getCell('G2')->getDataValidation());
+        $this->assertStringContainsString('Activo', $sheet->getCell('G2')->getDataValidation()->getFormula1());
 
         // tipo_vinculacion: columna opcional agregada al final (H),
         // también con su propia lista desplegable.
-        $this->assertSame('tipo_vinculacion', $sheet->getCell('H2')->getValue());
-        $this->assertNotNull($sheet->getCell('H3')->getDataValidation());
-        $this->assertStringContainsString('Planta', $sheet->getCell('H3')->getDataValidation()->getFormula1());
+        $this->assertSame('tipo_vinculacion', $sheet->getCell('H1')->getValue());
+        $this->assertNotNull($sheet->getCell('H2')->getDataValidation());
+        $this->assertStringContainsString('Planta', $sheet->getCell('H2')->getDataValidation()->getFormula1());
 
-        // Nota del encabezado (tarea 3 del encargo): detalle largo en la
-        // celda del nombre de columna, no solo el aviso corto de la fila 1.
-        $this->assertStringContainsString('Tipo de documento', $sheet->getComment('A2')->getText()->getPlainText());
+        // Nota del encabezado (tarea 3 del encargo): detalle largo en un
+        // comentario sobre la celda del nombre de columna.
+        $this->assertStringContainsString('Tipo de documento', $sheet->getComment('A1')->getText()->getPlainText());
 
         unlink($tmpPath);
     }
@@ -142,7 +135,7 @@ class TeacherImportTemplateTest extends TestCase
         $spreadsheet = IOFactory::load($tmpPath);
         $sheet = $spreadsheet->getSheetByName('Plantilla');
 
-        $this->assertSame(TeacherImportTemplateDataSheet::EXAMPLE_PROGRAM_PLACEHOLDER, $sheet->getCell('E3')->getValue());
+        $this->assertSame(TeacherImportTemplateDataSheet::EXAMPLE_PROGRAM_PLACEHOLDER, $sheet->getCell('E2')->getValue());
 
         $instructions = $spreadsheet->getSheetByName('Instrucciones');
         $this->assertNotNull($instructions);

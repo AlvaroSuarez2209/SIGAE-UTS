@@ -40,7 +40,7 @@
 
             <p class="flex items-start gap-2 rounded-md bg-status-warning-subtle p-4 text-sm text-status-warning">
                 <x-icon name="alert-circle" class="mt-0.5 h-4 w-4 shrink-0" />
-                Lee la fila roja y la hoja Instrucciones de la plantilla antes de importar.
+                Lee la hoja Instrucciones de la plantilla antes de importar.
             </p>
 
             <form wire:submit="preview" class="space-y-4">

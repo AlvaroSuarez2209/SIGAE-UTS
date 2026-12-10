@@ -10,6 +10,7 @@ use App\Models\ProgramUnit;
 use App\Models\Role;
 use App\Models\User;
 use App\Services\Import\ColumnGuide;
+use App\Services\Import\ColumnRequirement;
 use App\Services\Import\SharedColumnGuides;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
@@ -122,9 +123,10 @@ class TeacherImportService
     ];
 
     /**
-     * Mejora de usabilidad de las plantillas: una guía por columna (fila de
-     * avisos, nota del encabezado y fila de la tabla de "Instrucciones"),
-     * en el mismo orden que headings() — ver App\Services\Import\ColumnGuide.
+     * Mejora de usabilidad de las plantillas: una guía por columna (nota
+     * del encabezado, mensaje de entrada del desplegable y fila de la
+     * tabla de "Instrucciones"), en el mismo orden que headings() — ver
+     * App\Services\Import\ColumnGuide.
      *
      * @return list<ColumnGuide>
      */
@@ -140,7 +142,7 @@ class TeacherImportService
             $shared['codigo_programa'],
             new ColumnGuide(
                 header: 'roles',
-                required: true,
+                requirement: ColumnRequirement::Required,
                 notice: 'Docente, Líder y/o Auditor, separados por coma',
                 whatToWrite: 'Docente, Líder y/o Auditor. Si es más de uno, sepáralos por coma.',
                 example: 'Docente',
@@ -149,7 +151,7 @@ class TeacherImportService
             $shared['estado'],
             new ColumnGuide(
                 header: self::EMPLOYMENT_TYPE_HEADER,
-                required: false,
+                requirement: ColumnRequirement::Optional,
                 notice: 'Elige de la lista. Vacío = Sin definir',
                 whatToWrite: 'Planta, Tiempo completo 11M, Medio tiempo 11M, Tiempo completo 4M o Medio tiempo 4M. Puedes dejarla vacía.',
                 example: 'Tiempo completo 11M',
@@ -157,49 +159,49 @@ class TeacherImportService
             ),
             new ColumnGuide(
                 header: self::EMPLOYMENT_STARTS_AT_HEADER,
-                required: false,
+                requirement: ColumnRequirement::Conditional,
                 notice: 'AAAA-MM-DD. Obligatoria si es 4M',
-                whatToWrite: 'Fecha de inicio de la vinculación, formato AAAA-MM-DD. Obligatoria si tipo_vinculacion es de 4 meses.',
+                whatToWrite: 'Fecha de inicio de la vinculación, formato AAAA-MM-DD. Obligatoria solo si tipo_vinculacion es Tiempo completo 4M o Medio tiempo 4M.',
                 example: '2026-02-01',
                 commonError: 'Usar formato DD/MM/AAAA en vez de AAAA-MM-DD.',
             ),
             new ColumnGuide(
                 header: self::EMPLOYMENT_ENDS_AT_HEADER,
-                required: false,
+                requirement: ColumnRequirement::Conditional,
                 notice: 'AAAA-MM-DD. Obligatoria si es 4M. No antes del inicio',
-                whatToWrite: 'Fecha de fin, formato AAAA-MM-DD. Obligatoria si es de 4 meses; no puede ser anterior a la de inicio.',
+                whatToWrite: 'Fecha de fin, formato AAAA-MM-DD. Obligatoria solo si tipo_vinculacion es de 4 meses; no puede ser anterior a fecha_inicio_vinculacion.',
                 example: '2026-06-01',
                 commonError: 'Poner una fecha anterior a fecha_inicio_vinculacion.',
             ),
             new ColumnGuide(
                 header: self::IS_LEADER_HEADER,
-                required: false,
+                requirement: ColumnRequirement::Conditional,
                 notice: 'Sí o No. Si es Sí, llena las 3 columnas siguientes',
-                whatToWrite: 'Sí garantiza el rol Líder y crea su liderazgo real; exige las 3 columnas siguientes. No/vacío no crea ningún liderazgo.',
+                whatToWrite: 'Sí o No. Obligatoria solo si vas a designar un liderazgo desde esta fila (en ese caso debe ser Sí y exige las 3 columnas siguientes); si no, déjala vacía o en No.',
                 example: 'Sí',
                 commonError: 'Poner Sí sin diligenciar misional_o_proceso, periodo o fecha_desde.',
             ),
             new ColumnGuide(
                 header: self::LEADERSHIP_PROGRAM_UNIT_HEADER,
-                required: false,
+                requirement: ColumnRequirement::Conditional,
                 notice: 'Obligatoria si es_lider es Sí. Nombre exacto del programa',
-                whatToWrite: 'Nombre exacto de un programa académico activo — obligatoria solo si es_lider es Sí.',
+                whatToWrite: 'Nombre exacto de un programa académico activo. Obligatoria solo si es_lider es Sí.',
                 example: 'Ingeniería de Sistemas',
                 commonError: 'Dejarla vacía cuando es_lider es Sí.',
             ),
             new ColumnGuide(
                 header: self::LEADERSHIP_PERIOD_HEADER,
-                required: false,
+                requirement: ColumnRequirement::Conditional,
                 notice: 'Obligatoria si es_lider es Sí. Nombre exacto del periodo',
-                whatToWrite: 'Nombre exacto de un periodo académico en planeación o activo — obligatoria solo si es_lider es Sí.',
-                example: '2026-1',
+                whatToWrite: 'Nombre exacto de un periodo académico en planeación o activo. Obligatoria solo si es_lider es Sí.',
+                example: '2026-II',
                 commonError: 'Escribir un periodo ya cerrado o archivado.',
             ),
             new ColumnGuide(
                 header: self::LEADERSHIP_STARTS_AT_HEADER,
-                required: false,
+                requirement: ColumnRequirement::Conditional,
                 notice: 'AAAA-MM-DD. Obligatoria si es_lider es Sí',
-                whatToWrite: 'Fecha desde la que el liderazgo queda vigente, formato AAAA-MM-DD — obligatoria solo si es_lider es Sí.',
+                whatToWrite: 'Fecha desde la que el liderazgo queda vigente, formato AAAA-MM-DD. Obligatoria solo si es_lider es Sí.',
                 example: '2026-02-01',
                 commonError: 'Dejarla vacía cuando es_lider es Sí.',
             ),
@@ -215,23 +217,95 @@ class TeacherImportService
      * obligatoria vacía), que ya se explican en la columna "¿Obligatoria?"
      * de la tabla de columnGuides().
      *
-     * @return list<string>
+     * @return list<array{message: string, fix: string}>
      */
     public static function rejectionReasons(): array
     {
         return [
-            'Una columna obligatoria vacía, o con un valor que no pasa su regla (ej. "El campo correo institucional debe ser una dirección de correo electrónico válida.").',
-            'El número de documento está duplicado dentro del archivo.',
-            'El correo institucional está duplicado dentro del archivo.',
-            'El código de programa "<valor>" no existe en los programas académicos registrados.',
-            'El rol "<valor>" no es válido para esta importación (solo se permite Docente, Líder y/o Auditor).',
-            'El tipo de vinculación "<valor>" no es válido (valores permitidos: Planta, Tiempo completo 11M, Medio tiempo 11M, Tiempo completo 4M, Medio tiempo 4M).',
-            'La fecha de inicio o de fin de vinculación "<valor>" no es una fecha válida.',
-            'La fecha de fin de vinculación no puede ser anterior a la fecha de inicio.',
-            'La vinculación de 4 meses requiere fecha de inicio y fecha de fin de vinculación.',
-            'El valor "<valor>" de ¿Es líder? no es válido (debe ser Sí o No).',
-            'es_lider es Sí pero falta (o no existe en el catálogo) la misional o proceso, el periodo o la fecha desde.',
-            'El número de documento y el correo corresponden a usuarios distintos ya registrados.',
+            ['message' => 'Una columna obligatoria está vacía, o su valor no pasa su regla de formato (ej. un correo sin "@").', 'fix' => 'Revisa la columna que señala el error y compárala con "Qué escribir" en la tabla anterior.'],
+            ['message' => 'El número de documento está duplicado dentro del archivo.', 'fix' => 'Verifica que cada persona aparezca una sola vez; borra o corrige la fila repetida.'],
+            ['message' => 'El correo institucional está duplicado dentro del archivo.', 'fix' => 'Verifica que cada persona aparezca una sola vez; borra o corrige la fila repetida.'],
+            ['message' => 'El código de programa "<valor>" no existe en los programas académicos registrados.', 'fix' => 'Escribe el nombre exacto de un programa activo de Catálogos > Programas académicos.'],
+            ['message' => 'El rol "<valor>" no es válido para esta importación (solo se permite Docente, Líder y/o Auditor).', 'fix' => 'Usa solo Docente, Líder y/o Auditor, separados por coma si es más de uno.'],
+            ['message' => 'El tipo de vinculación "<valor>" no es válido.', 'fix' => 'Elige una opción exacta de la lista desplegable de tipo_vinculacion.'],
+            ['message' => 'La fecha de inicio o de fin de vinculación "<valor>" no es una fecha válida.', 'fix' => 'Usa el formato AAAA-MM-DD, por ejemplo 2026-02-01.'],
+            ['message' => 'La fecha de fin de vinculación no puede ser anterior a la fecha de inicio.', 'fix' => 'Corrige las fechas para que fecha_fin_vinculacion sea igual o posterior a fecha_inicio_vinculacion.'],
+            ['message' => 'La vinculación de 4 meses requiere fecha de inicio y fecha de fin de vinculación.', 'fix' => 'Diligencia ambas fechas cuando tipo_vinculacion sea Tiempo completo 4M o Medio tiempo 4M.'],
+            ['message' => 'El valor "<valor>" de ¿Es líder? no es válido (debe ser Sí o No).', 'fix' => 'Escribe exactamente Sí o No en la columna es_lider.'],
+            ['message' => 'es_lider es Sí pero falta (o no existe en el catálogo) la misional o proceso, el periodo o la fecha desde.', 'fix' => 'Diligencia las 3 columnas siguientes con valores que existan en los catálogos (programas activos, periodos en planeación o activos).'],
+            ['message' => 'El número de documento y el correo corresponden a usuarios distintos ya registrados.', 'fix' => 'Revisa que el documento y el correo correspondan a la misma persona ya existente, o usa datos nuevos.'],
+        ];
+    }
+
+    /**
+     * Los 3 escenarios de ejemplo de "Ejemplo de fila completa" en
+     * TeacherImportInstructionsSheet — valores en el mismo orden que
+     * columnGuides(). No se usan en la fila de ejemplo real de
+     * TeacherImportTemplateDataSheet (esa sigue teniendo una sola fila,
+     * con el marcador de programa).
+     *
+     * @return list<array{label: string, values: array<string, string>}>
+     */
+    public static function exampleScenarios(): array
+    {
+        return [
+            [
+                'label' => 'Docente 11M, líder (todos los campos)',
+                'values' => [
+                    'tipo_documento' => 'CC',
+                    'numero_documento' => '1000200030',
+                    'nombre_completo' => 'Laura Gómez Ríos',
+                    'correo_institucional' => 'laura.gomez@uts.edu.co',
+                    'codigo_programa' => 'Ingeniería de Sistemas',
+                    'roles' => 'Docente, Líder',
+                    'estado' => 'Activo',
+                    'tipo_vinculacion' => 'Tiempo completo 11M',
+                    'fecha_inicio_vinculacion' => '2026-02-01',
+                    'fecha_fin_vinculacion' => '2026-12-15',
+                    'es_lider' => 'Sí',
+                    'misional_o_proceso' => 'Ingeniería de Sistemas',
+                    'periodo' => '2026-II',
+                    'fecha_desde' => '2026-02-01',
+                ],
+            ],
+            [
+                'label' => 'Docente 4M, con fechas y sin liderazgo',
+                'values' => [
+                    'tipo_documento' => 'CC',
+                    'numero_documento' => '1000300040',
+                    'nombre_completo' => 'Carlos Ramírez Díaz',
+                    'correo_institucional' => 'carlos.ramirez@uts.edu.co',
+                    'codigo_programa' => 'Ingeniería de Sistemas',
+                    'roles' => 'Docente',
+                    'estado' => 'Activo',
+                    'tipo_vinculacion' => 'Tiempo completo 4M',
+                    'fecha_inicio_vinculacion' => '2026-02-01',
+                    'fecha_fin_vinculacion' => '2026-06-01',
+                    'es_lider' => '',
+                    'misional_o_proceso' => '',
+                    'periodo' => '',
+                    'fecha_desde' => '',
+                ],
+            ],
+            [
+                'label' => 'Docente de planta, sin fechas',
+                'values' => [
+                    'tipo_documento' => 'CC',
+                    'numero_documento' => '1000400050',
+                    'nombre_completo' => 'Marta Silva Londoño',
+                    'correo_institucional' => 'marta.silva@uts.edu.co',
+                    'codigo_programa' => 'Ingeniería de Sistemas',
+                    'roles' => 'Docente',
+                    'estado' => 'Activo',
+                    'tipo_vinculacion' => 'Planta',
+                    'fecha_inicio_vinculacion' => '',
+                    'fecha_fin_vinculacion' => '',
+                    'es_lider' => '',
+                    'misional_o_proceso' => '',
+                    'periodo' => '',
+                    'fecha_desde' => '',
+                ],
+            ],
         ];
     }
 

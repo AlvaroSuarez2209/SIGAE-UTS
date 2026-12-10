@@ -20,7 +20,7 @@ final class SharedColumnGuides
         $guides = [
             new ColumnGuide(
                 header: 'tipo_documento',
-                required: true,
+                requirement: ColumnRequirement::Required,
                 notice: 'Uno de CC, CE, TI o PA',
                 whatToWrite: 'Tipo de documento: CC, CE, TI o PA.',
                 example: 'CC',
@@ -28,7 +28,7 @@ final class SharedColumnGuides
             ),
             new ColumnGuide(
                 header: 'numero_documento',
-                required: true,
+                requirement: ColumnRequirement::Required,
                 notice: 'Solo números, sin puntos ni espacios',
                 whatToWrite: 'Número de documento, sin puntos ni espacios.',
                 example: '1234567890',
@@ -36,7 +36,7 @@ final class SharedColumnGuides
             ),
             new ColumnGuide(
                 header: 'nombre_completo',
-                required: true,
+                requirement: ColumnRequirement::Required,
                 notice: 'Nombre y apellidos completos',
                 whatToWrite: 'Nombre y apellidos completos de la persona.',
                 example: 'Ana María Pérez Gómez',
@@ -44,7 +44,7 @@ final class SharedColumnGuides
             ),
             new ColumnGuide(
                 header: 'correo_institucional',
-                required: true,
+                requirement: ColumnRequirement::Required,
                 notice: 'Correo con el que iniciará sesión',
                 whatToWrite: 'Correo con el que la persona iniciará sesión.',
                 example: 'ana.perez@uts.edu.co',
@@ -52,7 +52,7 @@ final class SharedColumnGuides
             ),
             new ColumnGuide(
                 header: 'codigo_programa',
-                required: true,
+                requirement: ColumnRequirement::Required,
                 notice: 'Nombre exacto de un programa activo del catálogo',
                 whatToWrite: 'Nombre exacto de un programa académico activo (Catálogos > Programas académicos).',
                 example: 'Ingeniería de Sistemas',
@@ -60,7 +60,7 @@ final class SharedColumnGuides
             ),
             new ColumnGuide(
                 header: 'estado',
-                required: true,
+                requirement: ColumnRequirement::Required,
                 notice: 'Activo o Inactivo',
                 whatToWrite: 'Activo o Inactivo.',
                 example: 'Activo',

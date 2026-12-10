@@ -874,9 +874,9 @@ class TeacherImportWizardTest extends TestCase
     /**
      * Prueba de extremo a extremo con el archivo real que descarga
      * Coordinación (no una recreación en CSV): confirma que la plantilla
-     * generada por TeacherImportTemplateExport — con su fila de avisos,
-     * su encabezado en la fila 2 y su fila de ejemplo en la fila 3 — se
-     * puede editar y volver a subir sin ningún ajuste manual de filas.
+     * generada por TeacherImportTemplateExport — con su encabezado en la
+     * fila 1 y su fila de ejemplo en la fila 2 — se puede editar y volver
+     * a subir sin ningún ajuste manual de filas.
      */
     public function test_the_real_downloaded_template_can_be_edited_and_reimported(): void
     {
@@ -889,10 +889,10 @@ class TeacherImportWizardTest extends TestCase
 
         $spreadsheet = IOFactory::load($tmpPath);
         $sheet = $spreadsheet->getSheetByName('Plantilla');
-        // Fila de ejemplo (fila 3): se reemplaza el marcador de programa
+        // Fila de ejemplo (fila 2): se reemplaza el marcador de programa
         // por uno real, para que la fila quede válida (el resto de la
         // fila de ejemplo ya es válido tal cual la genera la plantilla).
-        $sheet->setCellValue('E3', $programUnit->name);
+        $sheet->setCellValue('E2', $programUnit->name);
 
         $writer = IOFactory::createWriter($spreadsheet, 'Xlsx');
         $writer->save($tmpPath);
@@ -909,9 +909,9 @@ class TeacherImportWizardTest extends TestCase
         $this->assertCount(1, $rows);
         $this->assertSame([], $rows[0]['errors']);
         $this->assertSame('create', $rows[0]['action']);
-        // Encabezados en la fila 2, así que la única fila de datos (la de
-        // ejemplo editada) es la fila 3 de Excel.
-        $this->assertSame(3, $rows[0]['row_number']);
+        // Encabezados en la fila 1, así que la única fila de datos (la de
+        // ejemplo editada) es la fila 2 de Excel.
+        $this->assertSame(2, $rows[0]['row_number']);
 
         unlink($tmpPath);
     }

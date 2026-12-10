@@ -3,36 +3,34 @@
 namespace App\Exports;
 
 use App\Enums\EmploymentType;
-use App\Services\Import\ColumnGuide;
 use App\Services\Reports\ReportTheme;
 use App\Services\TeacherImport\TeacherImportService;
 use Maatwebsite\Excel\Concerns\Export;
 use Maatwebsite\Excel\Concerns\FromArray;
-use Maatwebsite\Excel\Concerns\ShouldAutoSize;
-use Maatwebsite\Excel\Concerns\WithCustomStartCell;
 use Maatwebsite\Excel\Concerns\WithEvents;
 use Maatwebsite\Excel\Concerns\WithHeadings;
 use Maatwebsite\Excel\Concerns\WithTitle;
 use Maatwebsite\Excel\Events\AfterSheet;
 use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
 use PhpOffice\PhpSpreadsheet\Cell\DataValidation;
-use PhpOffice\PhpSpreadsheet\Style\Alignment;
 use PhpOffice\PhpSpreadsheet\Style\Fill;
 
 /**
- * Hoja de datos de la plantilla de importación de docentes — fila de
- * avisos + encabezados + una fila de ejemplo correctamente diligenciada.
- * Formato (ver registerEvents()): fila 1 de avisos cortos en rojo sobre
- * fondo suave (uno por columna, ver App\Services\Import\ColumnGuide),
- * encabezado en la fila 2 en negrita con el mismo azul de marca que usan
- * los informes exportables (App\Services\Reports\ReportTheme), ancho de
- * columna automático (ShouldAutoSize), encabezado y avisos congelados, y
- * listas desplegables en "roles" y "estado" para prevenir errores de
- * tipeo antes de subir el archivo. La fila de avisos vive en la fila 1 a
- * propósito (WithCustomStartCell mueve encabezados y datos una fila hacia
- * abajo) — ver App\Services\Import\TemplateHeaderRowLocator, que es quien
- * permite que los importadores sigan funcionando sin asumir que los
- * encabezados están en la fila 1.
+ * Hoja de datos de la plantilla de importación de docentes — encabezados
+ * en la fila 1 (congelada) y una fila de ejemplo correctamente
+ * diligenciada. Formato (ver registerEvents()): encabezado en negrita con
+ * el mismo azul de marca que usan los informes exportables
+ * (App\Services\Reports\ReportTheme), anchos de columna fijos (no
+ * ShouldAutoSize: ver App\Services\Import\ColumnGuide), un comentario por
+ * encabezado con el detalle de qué escribir, y listas desplegables en
+ * "roles", "estado", tipo_vinculacion y es_lider para prevenir errores de
+ * tipeo antes de subir el archivo.
+ *
+ * Los encabezados viven en la fila 1 — App\Services\Import\
+ * TemplateHeaderRowLocator sigue permitiendo que los importadores lean
+ * archivos con los encabezados en cualquier otra fila (compatibilidad con
+ * plantillas antiguas), pero la plantilla que se descarga hoy ya no
+ * necesita esa fila adicional.
  *
  * Límite real de Excel documentado aquí, no escondido: la lista desplegable
  * de "roles" solo ofrece Docente, Líder o Auditor por separado — el formato
@@ -54,11 +52,26 @@ use PhpOffice\PhpSpreadsheet\Style\Fill;
  * despliegue concreto, y la fila de ejemplo se rechaza siempre de la misma
  * forma clara, en vez de depender de qué programas existan hoy.
  */
-class TeacherImportTemplateDataSheet implements Export, FromArray, ShouldAutoSize, WithCustomStartCell, WithEvents, WithHeadings, WithTitle
+class TeacherImportTemplateDataSheet implements Export, FromArray, WithEvents, WithHeadings, WithTitle
 {
     public const EXAMPLE_PROGRAM_PLACEHOLDER = 'NOMBRE_DE_TU_PROGRAMA_AQUI';
 
-    public const FIRST_CELL_NOTICE = 'Lee la hoja Instrucciones. Borra las filas de ejemplo antes de importar.';
+    private const COLUMN_WIDTHS = [
+        'tipo_documento' => 16,
+        'numero_documento' => 20,
+        'nombre_completo' => 28,
+        'correo_institucional' => 30,
+        'codigo_programa' => 30,
+        'roles' => 22,
+        'estado' => 16,
+        'tipo_vinculacion' => 24,
+        'fecha_inicio_vinculacion' => 22,
+        'fecha_fin_vinculacion' => 22,
+        'es_lider' => 16,
+        'misional_o_proceso' => 26,
+        'periodo' => 16,
+        'fecha_desde' => 20,
+    ];
 
     public function headings(): array
     {
@@ -80,41 +93,26 @@ class TeacherImportTemplateDataSheet implements Export, FromArray, ShouldAutoSiz
         return 'Plantilla';
     }
 
-    /**
-     * Deja la fila 1 libre para los avisos (ver registerEvents()):
-     * encabezados en la fila 2, fila de ejemplo en la fila 3.
-     */
-    public function startCell(): string
-    {
-        return 'A2';
-    }
-
     public function registerEvents(): array
     {
         return [
             AfterSheet::class => function (AfterSheet $event): void {
                 $sheet = $event->sheet->getDelegate();
-                $lastColumn = Coordinate::stringFromColumnIndex(count($this->headings()));
+                $headings = $this->headings();
+                $lastColumn = Coordinate::stringFromColumnIndex(count($headings));
                 $guides = TeacherImportService::columnGuides();
 
                 foreach ($guides as $i => $guide) {
                     $column = Coordinate::stringFromColumnIndex($i + 1);
-                    $sheet->setCellValue("{$column}1", $i === 0 ? self::FIRST_CELL_NOTICE : $guide->notice);
+                    $sheet->getColumnDimension($column)->setWidth(self::COLUMN_WIDTHS[$guide->header]);
 
-                    $comment = $sheet->getComment("{$column}2");
+                    $comment = $sheet->getComment("{$column}1");
                     $comment->getText()->createTextRun("{$guide->whatToWrite} Ejemplo: {$guide->example}. Error común: {$guide->commonError}");
                     $comment->setWidth('260px');
                     $comment->setHeight('130px');
                 }
 
                 $sheet->getStyle("A1:{$lastColumn}1")->applyFromArray([
-                    'font' => ['color' => ['rgb' => 'B3261E']],
-                    'fill' => ['fillType' => Fill::FILL_SOLID, 'startColor' => ['rgb' => 'FBECEB']],
-                    'alignment' => ['wrapText' => true, 'vertical' => Alignment::VERTICAL_TOP],
-                ]);
-                $sheet->getRowDimension(1)->setRowHeight(45);
-
-                $sheet->getStyle("A2:{$lastColumn}2")->applyFromArray([
                     'font' => ['bold' => true, 'color' => ['rgb' => 'FFFFFF']],
                     'fill' => [
                         'fillType' => Fill::FILL_SOLID,
@@ -122,9 +120,9 @@ class TeacherImportTemplateDataSheet implements Export, FromArray, ShouldAutoSiz
                     ],
                 ]);
 
-                $sheet->freezePane('A3');
+                $sheet->freezePane('A2');
 
-                $lastRow = TeacherImportService::MAX_ROWS + 2;
+                $lastRow = TeacherImportService::MAX_ROWS + 1;
 
                 $noticeFor = fn (string $header) => collect($guides)->firstWhere('header', $header)->notice;
 
@@ -137,7 +135,7 @@ class TeacherImportTemplateDataSheet implements Export, FromArray, ShouldAutoSiz
                 $employmentTypeValidation = $this->listValidation($employmentTypeOptions, $noticeFor(TeacherImportService::EMPLOYMENT_TYPE_HEADER));
                 $isLeaderValidation = $this->listValidation('Sí,No', $noticeFor(TeacherImportService::IS_LEADER_HEADER));
 
-                for ($row = 3; $row <= $lastRow; $row++) {
+                for ($row = 2; $row <= $lastRow; $row++) {
                     $sheet->getCell("F{$row}")->setDataValidation(clone $rolesValidation);
                     $sheet->getCell("G{$row}")->setDataValidation(clone $estadoValidation);
                     $sheet->getCell("H{$row}")->setDataValidation(clone $employmentTypeValidation);

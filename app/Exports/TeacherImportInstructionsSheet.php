@@ -3,38 +3,58 @@
 namespace App\Exports;
 
 use App\Services\Import\InstructionsSheetBuilder;
-use App\Services\Reports\ReportTheme;
 use App\Services\TeacherImport\TeacherImportService;
 use Maatwebsite\Excel\Concerns\Export;
 use Maatwebsite\Excel\Concerns\FromArray;
 use Maatwebsite\Excel\Concerns\WithEvents;
 use Maatwebsite\Excel\Concerns\WithTitle;
 use Maatwebsite\Excel\Events\AfterSheet;
-use PhpOffice\PhpSpreadsheet\Style\Alignment;
-use PhpOffice\PhpSpreadsheet\Style\Fill;
+use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
 
 /**
- * Mejora de usabilidad de la plantilla: antes era una lista de párrafos
- * largos, uno por columna — ahora es una tabla (ver
- * App\Services\Import\InstructionsSheetBuilder) más dos bloques de texto
- * con los mensajes reales de rechazo y un ejemplo de fila completa.
+ * Mejora de usabilidad de la plantilla: diseño visual completo (ver
+ * App\Services\Import\InstructionsSheetBuilder) con el mismo azul
+ * institucional que la hoja "Plantilla" — título en banner, bloque "Antes
+ * de empezar", tabla de columnas, tabla de errores que rechazan la fila, y
+ * un ejemplo de fila completa para 3 escenarios distintos.
  */
 class TeacherImportInstructionsSheet implements Export, FromArray, WithEvents, WithTitle
 {
+    private const FIELD_HEADERS = [...TeacherImportService::REQUIRED_HEADERS, ...TeacherImportService::OPTIONAL_HEADERS];
+
+    // Las 4 primeras columnas (tipo_documento..correo_institucional) no
+    // llevan ancho propio: comparten las columnas B-E con la tabla de
+    // columnas (¿Obligatoria?/Qué escribir/Ejemplo/Error común), que
+    // necesita ese espacio para su texto largo — ver
+    // InstructionsSheetBuilder::applyStyles().
+    private const FIELD_WIDTHS = [
+        'codigo_programa' => 30,
+        'roles' => 22,
+        'estado' => 16,
+        'tipo_vinculacion' => 24,
+        'fecha_inicio_vinculacion' => 22,
+        'fecha_fin_vinculacion' => 22,
+        'es_lider' => 16,
+        'misional_o_proceso' => 26,
+        'periodo' => 16,
+        'fecha_desde' => 20,
+    ];
+
     private function build(): array
     {
         return InstructionsSheetBuilder::build(
             title: 'Instrucciones para la importación masiva de docentes',
-            introLines: [
+            subtitle: 'Guía completa de la plantilla de Docente, Líder y Auditor — léela antes de diligenciar la hoja "Plantilla".',
+            beforeYouStartBullets: [
                 'No cambies los nombres de las columnas de la hoja "Plantilla".',
+                'Borra las filas de ejemplo antes de importar tus propias filas.',
+                'Máximo '.TeacherImportService::MAX_ROWS.' filas por archivo.',
                 'Los docentes creados reciben un correo para establecer su propia contraseña — no se incluye ninguna contraseña en este archivo.',
             ],
             guides: TeacherImportService::columnGuides(),
             rejectionReasons: TeacherImportService::rejectionReasons(),
-            exampleRow: array_combine(
-                [...TeacherImportService::REQUIRED_HEADERS, ...TeacherImportService::OPTIONAL_HEADERS],
-                (new TeacherImportTemplateDataSheet)->array()[0]
-            ),
+            fieldHeaders: self::FIELD_HEADERS,
+            exampleScenarios: TeacherImportService::exampleScenarios(),
             maxRows: TeacherImportService::MAX_ROWS,
             examplePlaceholder: TeacherImportTemplateDataSheet::EXAMPLE_PROGRAM_PLACEHOLDER,
         );
@@ -57,38 +77,22 @@ class TeacherImportInstructionsSheet implements Export, FromArray, WithEvents, W
                 $sheet = $event->sheet->getDelegate();
                 $built = $this->build();
 
-                $sheet->getStyle('A1')->applyFromArray(['font' => ['bold' => true, 'size' => 13]]);
-
-                // Anchos fijos (no autosize): la tabla no debe depender de
-                // cuánto texto tenga cada celda para decidir su ancho —
-                // ver tarea 4 del encargo (usabilidad de las plantillas).
-                $sheet->getColumnDimension('A')->setWidth(28);
-                $sheet->getColumnDimension('B')->setWidth(14);
+                $sheet->getColumnDimension('A')->setWidth(30);
+                $sheet->getColumnDimension('B')->setWidth(16);
                 $sheet->getColumnDimension('C')->setWidth(55);
                 $sheet->getColumnDimension('D')->setWidth(22);
-                $sheet->getColumnDimension('E')->setWidth(42);
+                $sheet->getColumnDimension('E')->setWidth(45);
 
-                $headerRow = $built['tableHeaderRow'];
-                [$bodyStart, $bodyEnd] = $built['tableBodyRows'];
+                foreach (self::FIELD_HEADERS as $i => $header) {
+                    if (! isset(self::FIELD_WIDTHS[$header])) {
+                        continue;
+                    }
 
-                $sheet->getStyle("A{$headerRow}:E{$headerRow}")->applyFromArray([
-                    'font' => ['bold' => true, 'color' => ['rgb' => 'FFFFFF']],
-                    'fill' => [
-                        'fillType' => Fill::FILL_SOLID,
-                        'startColor' => ['rgb' => ltrim(ReportTheme::BRAND_PRIMARY, '#')],
-                    ],
-                ]);
-
-                $sheet->getStyle("A{$bodyStart}:E{$bodyEnd}")->applyFromArray([
-                    'alignment' => ['wrapText' => true, 'vertical' => Alignment::VERTICAL_TOP],
-                ]);
-
-                // Alto fijo y generoso para que ninguna celda envuelta
-                // quede cortada visualmente (ver tarea 4) — no se calcula
-                // a partir del texto real de cada fila, a propósito.
-                for ($row = $headerRow; $row <= $bodyEnd; $row++) {
-                    $sheet->getRowDimension($row)->setRowHeight(60);
+                    $column = Coordinate::stringFromColumnIndex($i + 2);
+                    $sheet->getColumnDimension($column)->setWidth(self::FIELD_WIDTHS[$header]);
                 }
+
+                InstructionsSheetBuilder::applyStyles($sheet, $built, $built['exampleTable']['columnCount']);
             },
         ];
     }

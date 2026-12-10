@@ -252,12 +252,12 @@ class AdminImportTest extends TestCase
         $spreadsheet = IOFactory::load($tmpPath);
         $sheet = $spreadsheet->getSheetByName('Plantilla');
 
-        $this->assertSame('tipo_documento', $sheet->getCell('A2')->getValue());
-        $this->assertSame('numero_documento', $sheet->getCell('B2')->getValue());
-        $this->assertSame('codigo_programa', $sheet->getCell('E2')->getValue());
+        $this->assertSame('tipo_documento', $sheet->getCell('A1')->getValue());
+        $this->assertSame('numero_documento', $sheet->getCell('B1')->getValue());
+        $this->assertSame('codigo_programa', $sheet->getCell('E1')->getValue());
         $this->assertSame(
             AdminImportTemplateDataSheet::EXAMPLE_PROGRAM_PLACEHOLDER,
-            $sheet->getCell('E3')->getValue()
+            $sheet->getCell('E2')->getValue()
         );
 
         // Cuadro de seguimiento, punto 13: la hoja de instrucciones debe
