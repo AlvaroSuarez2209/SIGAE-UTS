@@ -173,4 +173,60 @@ class TeacherImportTemplateTest extends TestCase
 
         $this->assertDatabaseMissing('users', ['email' => $exampleRow[3]]);
     }
+
+    /**
+     * Hallazgo tras revisión: la tabla "Errores que rechazan la fila"
+     * escribía el valor de "Cómo corregirlo" en la columna B, pero esa
+     * columna queda dentro de la combinación A:C de "Mensaje" — Excel solo
+     * muestra el valor de la celda superior izquierda de una combinación,
+     * así que "Cómo corregirlo" (combinada D:E) se veía vacía. También
+     * confirma que "Máximo N filas por archivo" ya no se repite: vive
+     * solo en el bloque "Antes de empezar".
+     */
+    public function test_every_rejection_reason_has_a_non_empty_fix_and_the_max_rows_note_is_not_duplicated(): void
+    {
+        $coordination = $this->userWithRole(RoleName::Coordination);
+
+        $response = $this->actingAs($coordination)->get('/admin/users/import/template');
+
+        $tmpPath = tempnam(sys_get_temp_dir(), 'plantilla').'.xlsx';
+        file_put_contents($tmpPath, $response->streamedContent());
+
+        $spreadsheet = IOFactory::load($tmpPath);
+        $instructions = $spreadsheet->getSheetByName('Instrucciones');
+        $this->assertNotNull($instructions);
+
+        $headerRow = null;
+        for ($row = 1; $row <= $instructions->getHighestRow(); $row++) {
+            if ($instructions->getCell("A{$row}")->getValue() === 'Mensaje') {
+                $headerRow = $row;
+
+                break;
+            }
+        }
+
+        $this->assertNotNull($headerRow, 'No se encontró el encabezado "Mensaje" de la tabla de errores.');
+        $this->assertSame('Cómo corregirlo', $instructions->getCell("D{$headerRow}")->getValue());
+
+        $checkedRows = 0;
+
+        for ($row = $headerRow + 1; (string) $instructions->getCell("A{$row}")->getValue() !== ''; $row++) {
+            $this->assertNotSame(
+                '',
+                trim((string) $instructions->getCell("D{$row}")->getValue()),
+                "La celda D{$row} (\"Cómo corregirlo\") está vacía."
+            );
+            $checkedRows++;
+        }
+
+        $this->assertGreaterThan(0, $checkedRows);
+
+        $maxRowsMentions = collect(range(1, $instructions->getHighestRow()))
+            ->filter(fn ($row) => str_contains((string) $instructions->getCell("A{$row}")->getValue(), 'Máximo'))
+            ->count();
+
+        $this->assertSame(1, $maxRowsMentions);
+
+        unlink($tmpPath);
+    }
 }

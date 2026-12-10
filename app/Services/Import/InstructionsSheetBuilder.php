@@ -28,7 +28,12 @@ final class InstructionsSheetBuilder
 {
     public const COLUMN_TABLE_HEADER = ['Columna', '¿Obligatoria?', 'Qué escribir', 'Ejemplo', 'Error común'];
 
-    public const ERRORS_TABLE_HEADER = ['Mensaje', 'Cómo corregirlo'];
+    // Las celdas B y C quedan vacías a propósito: el valor real de "Cómo
+    // corregirlo" va en D, porque se combina con E (D:E) en applyStyles() —
+    // escribirlo en B (como si la fila tuviera solo 2 columnas) lo deja
+    // dentro de la combinación A:C, donde PhpSpreadsheet solo muestra el
+    // valor de la celda superior izquierda (A) y el de D:E queda vacío.
+    public const ERRORS_TABLE_HEADER = ['Mensaje', '', '', 'Cómo corregirlo'];
 
     /**
      * @param  list<string>  $beforeYouStartBullets
@@ -45,7 +50,6 @@ final class InstructionsSheetBuilder
      *     errorsTable: array{headerRow: int, bodyRows: array{0: int, 1: int}},
      *     exampleTable: array{headerRow: int, bodyRows: array{0: int, 1: int}, columnCount: int},
      *     importantBox: array{row: int},
-     *     maxRowsRow: int,
      * }
      */
     public static function build(
@@ -56,7 +60,6 @@ final class InstructionsSheetBuilder
         array $rejectionReasons,
         array $fieldHeaders,
         array $exampleScenarios,
-        int $maxRows,
         string $examplePlaceholder,
     ): array {
         $rows = [];
@@ -103,7 +106,7 @@ final class InstructionsSheetBuilder
 
         $errorsTableBodyStart = count($rows) + 1;
         foreach ($rejectionReasons as $reason) {
-            $rows[] = [$reason['message'], $reason['fix']];
+            $rows[] = [$reason['message'], '', '', $reason['fix']];
         }
         $errorsTableBodyEnd = count($rows);
 
@@ -130,11 +133,6 @@ final class InstructionsSheetBuilder
         $importantBoxRow = count($rows) + 1;
         $rows[] = ['IMPORTANTE: reemplaza "'.$examplePlaceholder.'" en codigo_programa por el nombre exacto de un programa de tu propio catálogo antes de agregar tus filas. Es un marcador de posición a propósito — ningún programa real se llama así. Si subes la plantilla sin editar esa columna, la fila de ejemplo será rechazada ("no existe en los programas académicos registrados"): es el comportamiento esperado, no un error del sistema.'];
 
-        $rows[] = [''];
-
-        $maxRowsRow = count($rows) + 1;
-        $rows[] = ['Máximo '.$maxRows.' filas por archivo.'];
-
         return [
             'rows' => $rows,
             'titleRow' => $titleRow,
@@ -157,7 +155,6 @@ final class InstructionsSheetBuilder
                 'columnCount' => count($fieldHeaders) + 1,
             ],
             'importantBox' => ['row' => $importantBoxRow],
-            'maxRowsRow' => $maxRowsRow,
         ];
     }
 
@@ -243,8 +240,6 @@ final class InstructionsSheetBuilder
         ]);
         $sheet->mergeCells("A{$importantBoxRow}:{$lastColumn}{$importantBoxRow}");
         $sheet->getRowDimension($importantBoxRow)->setRowHeight(75);
-
-        $sheet->getStyle("A{$built['maxRowsRow']}")->applyFromArray(['font' => ['bold' => true]]);
     }
 
     /**

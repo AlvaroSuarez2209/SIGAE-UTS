@@ -44,7 +44,6 @@ class AdminImportInstructionsSheet implements Export, FromArray, WithEvents, Wit
             rejectionReasons: AdminImportService::rejectionReasons(),
             fieldHeaders: self::FIELD_HEADERS,
             exampleScenarios: AdminImportService::exampleScenarios(),
-            maxRows: AdminImportService::MAX_ROWS,
             examplePlaceholder: AdminImportTemplateDataSheet::EXAMPLE_PROGRAM_PLACEHOLDER,
         );
     }

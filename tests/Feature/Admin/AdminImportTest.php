@@ -327,4 +327,56 @@ class AdminImportTest extends TestCase
         $this->assertSame('create', $rows[0]['action']);
         $this->assertSame(3, $rows[0]['row_number']);
     }
+
+    /**
+     * Ver TeacherImportTemplateTest::test_every_rejection_reason_has_a_non_empty_fix_and_the_max_rows_note_is_not_duplicated()
+     * — mismo hallazgo y mismo criterio, para la plantilla de
+     * Administrador/Coordinación.
+     */
+    public function test_every_rejection_reason_has_a_non_empty_fix_and_the_max_rows_note_is_not_duplicated(): void
+    {
+        $admin = $this->userWithRole(RoleName::Administrator);
+
+        $response = $this->actingAs($admin)->get('/admin/users/import-admins/template');
+
+        $tmpPath = tempnam(sys_get_temp_dir(), 'plantilla').'.xlsx';
+        file_put_contents($tmpPath, $response->streamedContent());
+
+        $spreadsheet = IOFactory::load($tmpPath);
+        $instructions = $spreadsheet->getSheetByName('Instrucciones');
+        $this->assertNotNull($instructions);
+
+        $headerRow = null;
+        for ($row = 1; $row <= $instructions->getHighestRow(); $row++) {
+            if ($instructions->getCell("A{$row}")->getValue() === 'Mensaje') {
+                $headerRow = $row;
+
+                break;
+            }
+        }
+
+        $this->assertNotNull($headerRow, 'No se encontró el encabezado "Mensaje" de la tabla de errores.');
+        $this->assertSame('Cómo corregirlo', $instructions->getCell("D{$headerRow}")->getValue());
+
+        $checkedRows = 0;
+
+        for ($row = $headerRow + 1; (string) $instructions->getCell("A{$row}")->getValue() !== ''; $row++) {
+            $this->assertNotSame(
+                '',
+                trim((string) $instructions->getCell("D{$row}")->getValue()),
+                "La celda D{$row} (\"Cómo corregirlo\") está vacía."
+            );
+            $checkedRows++;
+        }
+
+        $this->assertGreaterThan(0, $checkedRows);
+
+        $maxRowsMentions = collect(range(1, $instructions->getHighestRow()))
+            ->filter(fn ($row) => str_contains((string) $instructions->getCell("A{$row}")->getValue(), 'Máximo'))
+            ->count();
+
+        $this->assertSame(1, $maxRowsMentions);
+
+        unlink($tmpPath);
+    }
 }

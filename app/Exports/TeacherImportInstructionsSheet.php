@@ -55,7 +55,6 @@ class TeacherImportInstructionsSheet implements Export, FromArray, WithEvents, W
             rejectionReasons: TeacherImportService::rejectionReasons(),
             fieldHeaders: self::FIELD_HEADERS,
             exampleScenarios: TeacherImportService::exampleScenarios(),
-            maxRows: TeacherImportService::MAX_ROWS,
             examplePlaceholder: TeacherImportTemplateDataSheet::EXAMPLE_PROGRAM_PLACEHOLDER,
         );
     }
