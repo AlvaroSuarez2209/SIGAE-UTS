@@ -240,6 +240,14 @@ completo, para un periodo dado).
     editarla — al reenviarla se crea una **versión nueva**, sin borrar
     la anterior. El docente ve el motivo de la devolución (la
     observación del líder) directamente en la pantalla del entregable.
+  - **Vencido no siempre bloquea el envío**: la fecha límite solo marca
+    el atraso. Mientras el periodo siga Activo y no se haya pasado la
+    fecha de cierre del entregable (si tiene una definida), el docente
+    todavía puede completar y enviar una evidencia Vencida — queda
+    registrada como entrega tardía, pero no cuenta como cumplida hasta
+    que el líder la apruebe. Pasada la fecha de cierre, o si el periodo
+    ya no está Activo, el envío queda bloqueado y la pantalla explica
+    cuál de las dos cosas lo impide.
   - **Marcarse como exento**: si otra prioridad le impide cumplir esta
     entrega (carga académica adicional, un percance, etc.), el propio
     docente puede marcarla como exenta explicando por qué — ya no queda

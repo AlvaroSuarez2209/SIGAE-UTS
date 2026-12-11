@@ -26,11 +26,20 @@ enum EvidenceStatus: string
     }
 
     /**
-     * Estados en los que el docente puede seguir editando la versión actual.
+     * Estados en los que el docente puede seguir editando la versión
+     * actual — "puede" en principio: cada llamador revalida además el
+     * periodo (acceptsEvidenceSubmissions()) y el cierre
+     * (blockedByClosingDate()), exactamente igual que ya hacía para
+     * Pendiente/Borrador/Devuelta. Vencida entra aquí por la regla nueva
+     * de la directora: due_at solo identifica el atraso, el bloqueo real
+     * de envíos lo decide closes_at + el estado del periodo, no el
+     * estado Vencido por sí solo (ver Evidence::startOrGetDraftVersion(),
+     * que evita que el próximo evidences:mark-overdue la vuelva a marcar
+     * Vencida mientras el docente la edita).
      */
     public function isEditable(): bool
     {
-        return in_array($this, [self::Pending, self::Draft, self::NeedsAdjustment], true);
+        return in_array($this, [self::Pending, self::Draft, self::NeedsAdjustment, self::Expired], true);
     }
 
     /**

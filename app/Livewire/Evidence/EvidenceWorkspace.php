@@ -501,14 +501,14 @@ class EvidenceWorkspace extends Component
      * EvidenceStatus::teacherStatusMessage() (el caso base por estado) con
      * el contexto real que sí importa para no prometer algo que la
      * pantalla no permite: periodo no activo (cubre Pendiente/Borrador/
-     * Devuelta por igual, ver acceptsEvidenceSubmissions()), Vencida
-     * (bloqueada por isEditable() sin importar closes_at — ver hallazgo
-     * reportado aparte sobre Deliverable::isPastClosingDate()), y
-     * Pendiente/Borrador con la fecha límite ya pasada (nunca "antes de
-     * la fecha límite" cuando ya pasó). Devuelta no entra en ese último
-     * caso a propósito: reenviar tras devolución sí se permite pasado el
-     * cierre (ver submit()), así que su mensaje por defecto sigue siendo
-     * correcto incluso pasado closes_at.
+     * Devuelta/Vencida por igual, ver acceptsEvidenceSubmissions()),
+     * Vencida (regla nueva de la directora: due_at solo identifica el
+     * atraso, el bloqueo real lo decide closes_at — ver las 3 variantes
+     * abajo), y Pendiente/Borrador con la fecha límite ya pasada (nunca
+     * "antes de la fecha límite" cuando ya pasó). Devuelta no entra en ese
+     * último caso a propósito: reenviar tras devolución sí se permite
+     * pasado el cierre (ver submit()), así que su mensaje por defecto
+     * sigue siendo correcto incluso pasado closes_at.
      */
     public function statusMessage(): string
     {
@@ -520,7 +520,15 @@ class EvidenceWorkspace extends Component
         }
 
         if ($status === EvidenceStatus::Expired) {
-            return 'El plazo venció y ya no es posible enviarla.';
+            if ($this->blockedByClosingDate()) {
+                return $this->closingDateBlockedMessage();
+            }
+
+            if ($deliverable->closes_at !== null) {
+                return "El plazo venció el {$deliverable->due_at->toReadable()}; aún puedes enviarla hasta el cierre ({$deliverable->closes_at->toReadable()}).";
+            }
+
+            return 'El plazo venció; puedes enviarla y se registrará como entrega tardía.';
         }
 
         if ($status->isEditable() && $this->blockedByClosingDate()) {

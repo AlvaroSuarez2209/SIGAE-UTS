@@ -89,9 +89,18 @@ class Evidence extends Model
             'created_by' => $actor->id,
         ]);
 
+        // Vencida se queda Vencida mientras se edita, en vez de pasar a
+        // Borrador — regla nueva de la directora (due_at no bloquea,
+        // closes_at sí): evidences:mark-overdue solo consulta Pendiente/
+        // Borrador, así que si el estado se quedara en Borrador aquí, la
+        // próxima corrida del comando la volvería a marcar Vencida cada
+        // noche mientras el docente sigue editando (y reenviaría el aviso
+        // de vencimiento). Al conservar Vencida, el comando nunca vuelve a
+        // tocarla — mismo patrón que Devuelta, que tampoco es reprocesada
+        // por ningún cron.
         $this->update([
             'current_version_id' => $version->id,
-            'status' => EvidenceStatus::Draft,
+            'status' => $this->status === EvidenceStatus::Expired ? EvidenceStatus::Expired : EvidenceStatus::Draft,
         ]);
 
         // The initial "if" check above already cached a (null) currentVersion

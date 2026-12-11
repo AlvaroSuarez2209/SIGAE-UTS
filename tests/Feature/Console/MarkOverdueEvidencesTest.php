@@ -121,4 +121,33 @@ class MarkOverdueEvidencesTest extends TestCase
 
         Notification::assertNothingSent();
     }
+
+    /**
+     * APP-07 (revisión de la directora): si el docente ya empezó a editar
+     * una evidencia Vencida (guardó un borrador), Evidence::
+     * startOrGetDraftVersion() la deja en Vencida en vez de Borrador — por
+     * eso la consulta de este comando (solo Pendiente/Borrador) nunca
+     * vuelve a tocarla. Sin ese ajuste, el comando la marcaría Vencida de
+     * nuevo cada noche (reenviando el aviso) mientras el docente sigue
+     * editando.
+     */
+    public function test_does_not_touch_an_expired_evidence_being_edited_and_keeps_the_draft(): void
+    {
+        $overdueDeliverable = Deliverable::factory()->create(['due_at' => now()->subDays(2)]);
+        $evidence = Evidence::factory()->create([
+            'deliverable_id' => $overdueDeliverable->id,
+            'status' => EvidenceStatus::Expired,
+        ]);
+        $version = $evidence->startOrGetDraftVersion($evidence->user);
+        $version->update(['description' => 'Borrador tardío en curso']);
+
+        Notification::fake();
+
+        $this->artisan('evidences:mark-overdue');
+
+        $this->assertEquals(EvidenceStatus::Expired, $evidence->fresh()->status);
+        $this->assertEquals($version->id, $evidence->fresh()->current_version_id);
+        $this->assertEquals('Borrador tardío en curso', $version->fresh()->description);
+        Notification::assertNothingSent();
+    }
 }

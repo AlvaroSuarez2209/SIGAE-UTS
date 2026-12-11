@@ -353,7 +353,7 @@ creados.
 | `is_intersemester` | boolean | no | `false` | **Agregada 2026-12-08 (segunda revisión de la directora, punto 5, fase B).** "Entrega del intersemestral" — solo puede llegar a docentes de 11 meses (`planta`, `tiempo_completo_11m`, `medio_tiempo_11m`); un docente 4M nunca se le asigna, sin importar sus fechas de vinculación (ver `User::isEligibleRecipientOf()`, usado por `DeliverableForm::candidateTeachers()`, `TeacherAssignmentObserver` y el comando `deliverables:sync-recipients`) |
 | `periodicity_type` | string | no | — | Ver enum arriba |
 | `opens_at`, `due_at` | datetime | no | — | Además de delimitar el entregable, acotan — junto con `is_intersemester` — qué docentes 4M son elegibles como destinatarios: solo quienes tengan `employment_starts_at..employment_ends_at` cruzado con este rango (sin fechas definidas, se consideran elegibles hasta que se definan) |
-| `closes_at` | datetime | sí | `null` | |
+| `closes_at` | datetime | sí | `null` | **Reinterpretada 2026-12-10 (APP-07, revisión de la directora).** El único corte real de envío: `due_at` solo identifica el atraso (dispara el estado `expired` vía `evidences:mark-overdue`, nunca bloquea nada), `closes_at` es lo que de verdad impide editar/enviar una vez pasado — junto con el estado del periodo (ver `Deliverable::acceptsEvidenceSubmissions()`/`isPastClosingDate()`). Sin valor, nunca bloquea por fecha |
 | `allowed_evidence_types` | json | no | — | Ver enum `EvidenceType` arriba |
 | `allowed_file_types` | json | sí | `null` | |
 | `max_files` | unsigned int | no | `1` | |
@@ -451,7 +451,7 @@ que agrupa todas sus versiones.
 | `id` | bigint | no | autoincremental | PK |
 | `deliverable_id` | bigint | no | — | FK, `cascadeOnDelete` |
 | `user_id` | bigint | no | — | FK (docente), `cascadeOnDelete` |
-| `status` | string | no | `'pending'` | Enum `App\Enums\EvidenceStatus`: `pending`, `draft`, `submitted`, `needs_adjustment`, `approved`, `expired`, `exempt` |
+| `status` | string | no | `'pending'` | Enum `App\Enums\EvidenceStatus`: `pending`, `draft`, `submitted`, `needs_adjustment`, `approved`, `expired`, `exempt`. **`expired` sigue siendo editable** (APP-07, 2026-12-10): mientras no se haya pasado `deliverables.closes_at` y el periodo esté Activo, el docente puede seguir guardando borrador y enviar — `Evidence::startOrGetDraftVersion()` la deja en `expired` en vez de saltar a `draft` mientras edita, para que `evidences:mark-overdue` (que solo consulta `pending`/`draft`) nunca la vuelva a tocar |
 | `exemption_reason` | text | sí | `null` | **Agregada 2026-10-04.** Motivo que el propio docente (o Administrador/Coordinación) debe explicar al marcar la evidencia como `exempt` (ver `Evidence::markExempt()`/`removeExemption()`). Antes de esta columna, ese motivo solo vivía en `audit_logs.metadata->justification` (un registro de solo lectura, nunca mostrado a nadie); esta migración hizo un *backfill* desde ahí para las evidencias que ya estaban exentas al momento de aplicarla |
 | `current_version_id` | bigint | sí | `null` | FK a `evidence_versions`, `nullOnDelete`. Agregada en una migración posterior por dependencia circular con `evidence_versions` |
 | `created_at`, `updated_at` | timestamp | — | — | |

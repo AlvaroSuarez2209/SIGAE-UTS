@@ -1965,21 +1965,196 @@ class EvidenceWorkspaceTest extends TestCase
     }
 
     /**
-     * Vencida: EvidenceStatus::isEditable() ya excluye este estado de los
-     * editables, así que saveDraft()/submit() la bloquean sin importar si
-     * closes_at ya pasó o no — el mensaje nunca promete que "todavía se
-     * puede enviar hasta el cierre" (hallazgo reportado aparte, no
-     * corregido en este LOTE).
+     * APP-07 (revisión de la directora): due_at solo identifica el atraso;
+     * el bloqueo real lo decide closes_at (y el estado del periodo) — una
+     * evidencia Vencida con cierre futuro puede seguir editándose y
+     * enviándose, y el mensaje lo dice explícitamente en vez de prometer
+     * que "ya no es posible enviarla".
      */
-    public function test_status_message_for_expired_never_mentions_the_closing_date(): void
+    public function test_status_message_for_expired_before_closing_date_says_it_can_still_be_submitted(): void
     {
-        $evidence = $this->evidenceFor(['closes_at' => now()->addMonth()]);
+        $evidence = $this->evidenceFor(['due_at' => now()->subDays(3), 'closes_at' => now()->addMonth()]);
         $evidence->update(['status' => EvidenceStatus::Expired]);
 
         Livewire::actingAs($evidence->user)
             ->test(EvidenceWorkspace::class, ['evidence' => $evidence->fresh()])
-            ->assertSee('El plazo venció y ya no es posible enviarla.')
-            ->assertDontSee('todavía puedes enviarla');
+            ->assertSee('El plazo venció el '.$evidence->deliverable->due_at->toReadable().'; aún puedes enviarla hasta el cierre ('.$evidence->deliverable->closes_at->toReadable().').')
+            ->assertDontSee('ya no es posible enviarla');
+    }
+
+    /**
+     * Sin fecha de cierre configurada, el mensaje no puede prometer "hasta
+     * el cierre" — en su lugar avisa que se registrará como tardía.
+     */
+    public function test_status_message_for_expired_without_closing_date_mentions_late_submission(): void
+    {
+        $evidence = $this->evidenceFor(['due_at' => now()->subDays(3), 'closes_at' => null]);
+        $evidence->update(['status' => EvidenceStatus::Expired]);
+
+        Livewire::actingAs($evidence->user)
+            ->test(EvidenceWorkspace::class, ['evidence' => $evidence->fresh()])
+            ->assertSee('El plazo venció; puedes enviarla y se registrará como entrega tardía.');
+    }
+
+    /**
+     * Pasado el cierre, Vencida sí queda bloqueada — mismo mensaje que ya
+     * usan Pendiente/Borrador en esa situación (closingDateBlockedMessage()).
+     */
+    public function test_status_message_for_expired_after_closing_date_is_blocked(): void
+    {
+        $evidence = $this->evidenceFor(['due_at' => now()->subDays(5), 'closes_at' => now()->subDay()]);
+        $evidence->update(['status' => EvidenceStatus::Expired]);
+
+        Livewire::actingAs($evidence->user)
+            ->test(EvidenceWorkspace::class, ['evidence' => $evidence->fresh()])
+            ->assertSee('El plazo de envío de este entregable cerró el '.$evidence->deliverable->closes_at->toReadable().'.')
+            ->assertDontSee('aún puedes enviarla');
+    }
+
+    /**
+     * Vencida con el periodo inactivo: el aviso de periodo tiene prioridad
+     * sobre el de fecha, igual que ya pasa con Pendiente/Borrador/Devuelta.
+     */
+    public function test_status_message_for_expired_warns_about_the_period_when_not_active(): void
+    {
+        $evidence = $this->evidenceFor(['due_at' => now()->subDays(3)]);
+        $evidence->update(['status' => EvidenceStatus::Expired]);
+        $evidence->deliverable->academicPeriod->update(['status' => AcademicPeriodStatus::Closed]);
+
+        Livewire::actingAs($evidence->user)
+            ->test(EvidenceWorkspace::class, ['evidence' => $evidence->fresh()])
+            ->assertSee('No puedes enviarla mientras el periodo esté en estado "Cerrado".')
+            ->assertDontSee('entrega tardía');
+    }
+
+    /**
+     * Núcleo de la regla nueva: con el periodo Activo y antes del cierre,
+     * el docente puede guardar borrador, adjuntar archivo y enviar una
+     * evidencia Vencida — queda Enviada (no permanece Vencida) y el envío
+     * se detecta como tardío (lateSubmissionDays), sin perder ningún dato.
+     */
+    public function test_teacher_can_edit_and_submit_an_expired_evidence_before_the_closing_date(): void
+    {
+        $evidence = $this->evidenceFor(['due_at' => now()->subDays(3), 'closes_at' => now()->addWeek()]);
+        $evidence->update(['status' => EvidenceStatus::Expired]);
+        $file = UploadedFile::fake()->create('tardia.pdf', 100, 'application/pdf');
+
+        Livewire::actingAs($evidence->user)
+            ->test(EvidenceWorkspace::class, ['evidence' => $evidence->fresh()])
+            ->set('newFiles', [$file])
+            ->call('saveDraft')
+            ->assertHasNoErrors();
+
+        // Mientras edita, el estado se queda en Vencida (no salta a
+        // Borrador) — ver Evidence::startOrGetDraftVersion(). Si saltara a
+        // Borrador, la próxima corrida de evidences:mark-overdue la
+        // volvería a marcar Vencida cada noche.
+        $this->assertEquals(EvidenceStatus::Expired, $evidence->fresh()->status);
+        $this->assertEquals(1, $evidence->fresh()->currentVersion->files()->count());
+
+        Livewire::actingAs($evidence->user)
+            ->test(EvidenceWorkspace::class, ['evidence' => $evidence->fresh()])
+            ->call('submit');
+
+        $evidence->refresh();
+        $this->assertEquals(EvidenceStatus::Submitted, $evidence->status);
+        $this->assertNotNull($evidence->currentVersion->submitted_at);
+        $this->assertEquals(
+            $evidence->deliverable->due_at->diffInDays($evidence->currentVersion->submitted_at),
+            $evidence->deliverable->lateSubmissionDays($evidence->currentVersion->submitted_at)
+        );
+    }
+
+    /**
+     * Pasado el cierre, Vencida queda bloqueada igual que Pendiente/
+     * Borrador en la misma situación — mismo mensaje, mismo resultado.
+     */
+    public function test_teacher_cannot_save_or_submit_an_expired_evidence_after_the_closing_date(): void
+    {
+        $evidence = $this->evidenceFor(['due_at' => now()->subDays(5), 'closes_at' => now()->subDay()]);
+        $evidence->update(['status' => EvidenceStatus::Expired]);
+
+        $result = Livewire::actingAs($evidence->user)
+            ->test(EvidenceWorkspace::class, ['evidence' => $evidence->fresh()])
+            ->set('description', 'intento tardío bloqueado')
+            ->call('saveDraft');
+
+        $result->assertSet('submissionError', 'El plazo de envío de este entregable cerró el '.$evidence->deliverable->closes_at->toReadable().'.');
+        $this->assertEquals(EvidenceStatus::Expired, $evidence->fresh()->status);
+        $this->assertNull($evidence->fresh()->current_version_id);
+    }
+
+    /**
+     * Sin fecha de cierre configurada, Vencida nunca queda bloqueada por
+     * fecha (closes_at null nunca "ya pasó") — solo el estado del periodo
+     * podría bloquearla.
+     */
+    public function test_teacher_can_submit_an_expired_evidence_with_no_closing_date_configured(): void
+    {
+        $evidence = $this->evidenceFor(['due_at' => now()->subWeek(), 'closes_at' => null, 'allowed_evidence_types' => [EvidenceType::Text->value]]);
+        $evidence->update(['status' => EvidenceStatus::Expired]);
+
+        Livewire::actingAs($evidence->user)
+            ->test(EvidenceWorkspace::class, ['evidence' => $evidence->fresh()])
+            ->set('description', 'Entrega tardía sin cierre definido')
+            ->call('submit');
+
+        $this->assertEquals(EvidenceStatus::Submitted, $evidence->fresh()->status);
+    }
+
+    /**
+     * Periodo no Activo: Vencida queda bloqueada igual que cualquier otro
+     * estado editable (acceptsEvidenceSubmissions()), sin importar
+     * closes_at.
+     */
+    public function test_teacher_cannot_save_an_expired_evidence_when_the_period_is_not_active(): void
+    {
+        $evidence = $this->evidenceFor(['due_at' => now()->subDays(3), 'closes_at' => now()->addWeek()]);
+        $evidence->update(['status' => EvidenceStatus::Expired]);
+        $evidence->deliverable->academicPeriod->update(['status' => AcademicPeriodStatus::Closed]);
+
+        $result = Livewire::actingAs($evidence->user)
+            ->test(EvidenceWorkspace::class, ['evidence' => $evidence->fresh()])
+            ->set('description', 'intento bloqueado por periodo')
+            ->call('saveDraft');
+
+        $result->assertSet('submissionError', 'No es posible cargar evidencias mientras el periodo académico esté en estado "Cerrado". Solo se permite mientras el periodo está Activo.');
+        $this->assertEquals(EvidenceStatus::Expired, $evidence->fresh()->status);
+    }
+
+    /**
+     * Tras enviarse, una evidencia que estaba Vencida deja de estarlo y
+     * queda visible para el líder en la bandeja de revisión — mismo
+     * camino que cualquier evidencia enviada a tiempo.
+     */
+    public function test_an_expired_evidence_is_reviewable_by_the_leader_once_submitted(): void
+    {
+        $evidence = $this->evidenceFor(['due_at' => now()->subDays(3), 'closes_at' => now()->addWeek(), 'allowed_evidence_types' => [EvidenceType::Text->value]]);
+        $evidence->update(['status' => EvidenceStatus::Expired]);
+
+        $assignment = TeacherAssignment::factory()->create([
+            'user_id' => $evidence->user_id,
+            'academic_period_id' => $evidence->deliverable->academic_period_id,
+            'activity_id' => $evidence->deliverable->activity_id,
+        ]);
+        $leader = $this->userWithRole(RoleName::Leader);
+        Leadership::factory()->create([
+            'user_id' => $leader->id,
+            'academic_period_id' => $assignment->academic_period_id,
+            'program_unit_id' => $assignment->program_unit_id,
+            'activity_id' => $assignment->activity_id,
+            'starts_at' => now()->subMonth(),
+            'ends_at' => null,
+        ]);
+
+        Livewire::actingAs($evidence->user)
+            ->test(EvidenceWorkspace::class, ['evidence' => $evidence->fresh()])
+            ->set('description', 'Entrega tardía revisable')
+            ->call('submit');
+
+        $evidence->refresh();
+        $this->assertEquals(EvidenceStatus::Submitted, $evidence->status);
+        $this->assertTrue($evidence->isReviewableBy($leader));
     }
 
     public function test_status_message_for_pending_past_the_closing_date_never_says_before_the_due_date(): void
