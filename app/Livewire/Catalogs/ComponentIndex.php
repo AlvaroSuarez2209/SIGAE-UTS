@@ -7,7 +7,9 @@ use App\Rules\CaseAccentInsensitiveUnique;
 use App\Services\CatalogDependencyChecker;
 use App\Services\Catalog\CatalogDeletionChecker;
 use App\Services\Catalog\CatalogDeletionService;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Str;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
 use Livewire\Component as LivewireComponent;
@@ -16,11 +18,37 @@ use Livewire\Component as LivewireComponent;
 #[Title('Componentes')]
 class ComponentIndex extends LivewireComponent
 {
+    /**
+     * Ajuste del 15 de diciembre: cuántos componentes se pueden crear en
+     * un solo envío del formulario de creación en lote. Un límite
+     * arbitrario pero necesario — sin él, un pegado accidental de un
+     * archivo completo de Excel (miles de filas) validaría/crearía cada
+     * fila una por una en la misma petición.
+     */
+    public const MAX_BULK_NAMES = 30;
+
     public bool $showModal = false;
 
     public ?Component $editing = null;
 
     public string $name = '';
+
+    /**
+     * Modo creación únicamente (ver docs/manual-diseno.md,
+     * <x-tag-input>): cada nombre confirmado como etiqueta. Editar sigue
+     * usando $name, un campo de texto normal — un componente existente
+     * siempre es uno solo, nunca varios a la vez.
+     *
+     * @var list<string>
+     */
+    public array $names = [];
+
+    /**
+     * Texto sin confirmar todavía en el campo de etiquetas. Se toma como
+     * una etiqueta más al perder el foco, al pulsar coma/Enter, o — si
+     * quedó algo pendiente sin ninguno de esos gestos — al Guardar.
+     */
+    public string $pendingName = '';
 
     public bool $is_active = true;
 
@@ -48,7 +76,7 @@ class ComponentIndex extends LivewireComponent
 
     public function openCreate(): void
     {
-        $this->reset(['editing', 'name', 'is_active']);
+        $this->reset(['editing', 'name', 'names', 'pendingName', 'is_active']);
         $this->resetValidation();
         $this->is_active = true;
         $this->showModal = true;
@@ -70,27 +98,134 @@ class ComponentIndex extends LivewireComponent
      */
     public function closeModal(): void
     {
-        $this->reset(['editing', 'name', 'is_active']);
+        $this->reset(['editing', 'name', 'names', 'pendingName', 'is_active']);
         $this->resetValidation();
         $this->showModal = false;
     }
 
     public function save(): void
     {
-        $data = $this->validate([
-            'name' => ['required', 'string', 'max:255', (new CaseAccentInsensitiveUnique('components'))->ignore($this->editing)],
-            'is_active' => ['boolean'],
-        ]);
-
         if ($this->editing) {
+            $data = $this->validate([
+                'name' => ['required', 'string', 'max:255', (new CaseAccentInsensitiveUnique('components'))->ignore($this->editing)],
+                'is_active' => ['boolean'],
+            ]);
+
             $this->editing->update($data);
             session()->flash('status', 'Componente actualizado correctamente.');
-        } else {
-            Component::create($data);
-            session()->flash('status', 'Componente creado correctamente.');
+            $this->showModal = false;
+
+            return;
         }
 
+        $this->saveBulk();
+    }
+
+    /**
+     * Texto pendiente sin confirmar al momento de Guardar (ver
+     * <x-tag-input>, punto 1 del ajuste) cuenta como una etiqueta más —
+     * el usuario no debería perder un nombre solo por no haber pulsado
+     * coma/Enter antes de Guardar.
+     *
+     * @return list<string>
+     */
+    private function namesIncludingPending(): array
+    {
+        $names = $this->names;
+
+        if (trim($this->pendingName) !== '') {
+            $names[] = $this->pendingName;
+        }
+
+        return $names;
+    }
+
+    private function normalizeBulkName(string $raw): string
+    {
+        return trim(preg_replace('/\s+/', ' ', trim($raw)));
+    }
+
+    /**
+     * Fila por nombre para la vista previa en vivo: por qué se vería en
+     * rojo (si aplica), listo para que la vista lo muestre tal cual.
+     * También la usa save() para decidir si hay algo que bloquee la
+     * creación — una sola fuente de verdad para "qué está mal", no dos
+     * copias de la misma lógica (una para la vista, otra para guardar).
+     *
+     * @return list<array{value: string, problem: ?string}>
+     */
+    public function namesPreview(): array
+    {
+        $existing = Component::query()->get(['name', 'is_active'])
+            ->keyBy(fn ($component) => CaseAccentInsensitiveUnique::normalizeForComparison($component->name));
+
+        $seen = [];
+        $rows = [];
+
+        foreach ($this->namesIncludingPending() as $raw) {
+            $value = $this->normalizeBulkName($raw);
+
+            if ($value === '') {
+                continue;
+            }
+
+            $normalized = CaseAccentInsensitiveUnique::normalizeForComparison($value);
+            $problem = null;
+
+            if (mb_strlen($value) > 255) {
+                $problem = 'Supera el largo máximo de 255 caracteres.';
+            } elseif (isset($seen[$normalized])) {
+                $problem = 'Está repetido en la lista.';
+            } elseif ($existing->has($normalized)) {
+                $problem = $existing->get($normalized)->is_active
+                    ? 'Ya existe en el catálogo.'
+                    : 'Ya existe en el catálogo (inactivo).';
+            }
+
+            $seen[$normalized] = true;
+            $rows[] = ['value' => $value, 'problem' => $problem];
+        }
+
+        return $rows;
+    }
+
+    private function saveBulk(): void
+    {
+        $this->resetErrorBag();
+
+        $rows = $this->namesPreview();
+
+        if ($rows === []) {
+            $this->addError('names', 'Agrega al menos un nombre.');
+
+            return;
+        }
+
+        if (count($rows) > self::MAX_BULK_NAMES) {
+            $this->addError('names', 'Puedes crear como máximo '.self::MAX_BULK_NAMES.' componentes por envío (tienes '.count($rows).').');
+
+            return;
+        }
+
+        if (collect($rows)->contains(fn ($row) => $row['problem'] !== null)) {
+            $this->addError('names', 'Corrige los nombres marcados en rojo antes de guardar.');
+
+            return;
+        }
+
+        $validNames = collect($rows)->pluck('value')->all();
+
+        DB::transaction(function () use ($validNames) {
+            foreach ($validNames as $validName) {
+                Component::create(['name' => $validName, 'is_active' => $this->is_active]);
+            }
+        });
+
+        $count = count($validNames);
+        session()->flash('status', $count === 1 ? '1 componente creado.' : "{$count} componentes creados.");
+
         $this->showModal = false;
+        $this->reset(['name', 'names', 'pendingName']);
     }
 
     public function toggleActive(Component $component): void
@@ -203,6 +338,10 @@ class ComponentIndex extends LivewireComponent
 
         return view('livewire.catalogs.component-index', [
             'components' => $components,
+            // Solo tiene sentido calcularlo en modo creación (editar sigue
+            // siendo un campo de texto normal, sin vista previa) — evita la
+            // consulta a Component::query() en cada render del modal de edición.
+            'namesPreview' => ($this->showModal && ! $this->editing) ? $this->namesPreview() : [],
         ]);
     }
 }

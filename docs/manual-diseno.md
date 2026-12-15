@@ -434,6 +434,28 @@ de forma consistente en los 10 módulos funcionales:
   navegación por teclado (flechas + Enter + Escape). No reemplaza los
   `<select>` nativos de listas cortas (Periodo, Actividad, Compromiso) —
   solo tiene sentido donde el catálogo puede volverse largo.
+- **`<x-tag-input wire-model pending-model label help placeholder field>`**
+  (ajuste del 15 de diciembre) — campo de etiquetas para crear varios
+  registros de un catálogo a la vez a partir de una lista de nombres
+  (primer uso: Catálogos > Componentes). Dos propiedades Livewire
+  separadas, cada una con su propio motivo: `wire-model` (array, las
+  etiquetas ya confirmadas) va entangled `.live` porque cada etiqueta
+  agregada o quitada debe disparar de inmediato una vista previa
+  calculada en servidor (duplicados contra el catálogo, largo máximo);
+  `pending-model` (string, el texto todavía sin confirmar) va entangled
+  sin `.live` porque no hace falta una petición por cada tecla, solo que
+  el servidor lo vea en la siguiente petición — incluida la de Guardar,
+  para que un nombre a medio escribir no se pierda si el usuario nunca
+  pulsó coma/Enter. Confirma una etiqueta con coma, Enter o al perder el
+  foco; el pegado se divide solo por comas y saltos de línea (pensado
+  para pegar una lista copiada de Excel o Word). Solo Alpine, sin
+  librerías nuevas. Accesible: cada botón de quitar lleva
+  `aria-label="Quitar {nombre}"`, y el campo se asocia a su
+  `<x-field-error>` vía `aria-describedby`. Las reglas de qué cuenta
+  como duplicado/demasiado largo y el límite de etiquetas por envío NO
+  viven aquí a propósito (varían por catálogo) — las decide el
+  componente Livewire que lo usa (ver
+  `App\Livewire\Catalogs\ComponentIndex::namesPreview()`).
 
 ### Regla: modal vs. página completa para formularios CRUD
 

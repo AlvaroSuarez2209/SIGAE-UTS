@@ -100,6 +100,17 @@ limitación: siempre puede elegir cualquier programa.
   Subcomponentes, Actividades, Programas y Compromisos transversales.
   Todo se activa/desactiva, nunca se borra, para no alterar el
   histórico de periodos ya cerrados.
+- **Crear varios Componentes a la vez** (ajuste del 15 de diciembre): en
+  "Catálogos > Componentes", el formulario de creación admite varios
+  nombres en un solo envío (hasta 30). Escribe un nombre y pulsa coma o
+  Enter para convertirlo en una etiqueta; también puedes pegar una
+  lista copiada de Excel o Word (se separa sola por comas y saltos de
+  línea). Debajo del campo aparece una vista previa con cuántos
+  componentes se crearán y, en rojo, cualquier nombre repetido en la
+  lista, ya existente en el catálogo (activo o inactivo) o demasiado
+  largo — corrígelos antes de guardar: si queda alguno marcado, no se
+  crea ninguno. Los nombres con una coma dentro no se admiten en este
+  modo. Editar sigue siendo de un componente a la vez.
 - **Distribución**: registrar qué actividad tiene asignada cada docente
   en cada periodo, con sus horas en **horas académicas de 45 minutos**
   (no determinan la cantidad de entregables, pero sí se validan contra

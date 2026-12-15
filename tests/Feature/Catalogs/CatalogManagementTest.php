@@ -47,13 +47,18 @@ class CatalogManagementTest extends TestCase
         $this->actingAs($leader)->get('/catalogs/components')->assertForbidden();
     }
 
+    /**
+     * Ajuste del 15 de diciembre: la creación de Componentes pasa a ser en
+     * lote (uno o varios nombres a la vez, ver ComponentIndexBulkCreateTest)
+     * — el campo `name` de texto simple queda exclusivo de Editar.
+     */
     public function test_coordination_can_create_a_component(): void
     {
         $coordination = $this->userWithRole(RoleName::Coordination);
 
         Livewire::actingAs($coordination)
             ->test(ComponentIndex::class)
-            ->set('name', 'Bienestar institucional')
+            ->set('names', ['Bienestar institucional'])
             ->call('save');
 
         $this->assertDatabaseHas('components', ['name' => 'Bienestar institucional', 'is_active' => true]);
@@ -90,7 +95,7 @@ class CatalogManagementTest extends TestCase
 
         Livewire::actingAs($admin)
             ->test(ComponentIndex::class)
-            ->set('name', 'Bienestar institucional')
+            ->set('names', ['Bienestar institucional'])
             ->call('save');
 
         Livewire::actingAs($admin)
@@ -413,9 +418,8 @@ class CatalogManagementTest extends TestCase
         $test = Livewire::actingAs($admin)
             ->test(ComponentIndex::class)
             ->call('openCreate')
-            ->set('name', '')
             ->call('save')
-            ->assertHasErrors('name')
+            ->assertHasErrors('names')
             ->call('closeModal')
             ->assertHasNoErrors();
 
@@ -524,9 +528,11 @@ class CatalogManagementTest extends TestCase
 
         Livewire::actingAs($admin)
             ->test(ComponentIndex::class)
-            ->set('name', 'INDUCCION')
+            ->set('names', ['INDUCCION'])
             ->call('save')
-            ->assertHasErrors('name');
+            ->assertHasErrors('names');
+
+        $this->assertDatabaseCount('components', 1);
     }
 
     public function test_editing_a_component_does_not_flag_its_own_unchanged_name(): void
@@ -769,8 +775,8 @@ class CatalogManagementTest extends TestCase
         $component = Component::factory()->create(['is_active' => true]);
 
         Livewire::actingAs($admin)->test(ComponentIndex::class)
-            ->set('name', 'Bienestar institucional')->call('save')
-            ->assertSee('Componente creado correctamente.');
+            ->set('names', ['Bienestar institucional'])->call('save')
+            ->assertSee('1 componente creado.');
 
         Livewire::actingAs($admin)->test(ComponentIndex::class)
             ->call('openEdit', $component)->set('name', 'Nuevo nombre')->call('save')

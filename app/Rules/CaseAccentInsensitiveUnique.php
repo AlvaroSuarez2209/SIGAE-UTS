@@ -62,10 +62,10 @@ class CaseAccentInsensitiveUnique implements ValidationRule
             $query->where('id', '!=', $this->ignoreId);
         }
 
-        $normalized = $this->normalize((string) $value);
+        $normalized = self::normalizeForComparison((string) $value);
 
         $duplicate = $query->get()->contains(
-            fn ($row) => $this->normalize($row->{$this->column}) === $normalized
+            fn ($row) => self::normalizeForComparison($row->{$this->column}) === $normalized
         );
 
         if ($duplicate) {
@@ -73,7 +73,13 @@ class CaseAccentInsensitiveUnique implements ValidationRule
         }
     }
 
-    private function normalize(string $value): string
+    /**
+     * Mismo criterio de comparación que usa esta regla, expuesto para que
+     * otros flujos (p. ej. la creación en lote de componentes, ver
+     * App\Livewire\Catalogs\ComponentIndex) detecten duplicados contra el
+     * catálogo exactamente de la misma forma, sin duplicar la fórmula.
+     */
+    public static function normalizeForComparison(string $value): string
     {
         return Str::lower(Str::ascii(trim($value)));
     }

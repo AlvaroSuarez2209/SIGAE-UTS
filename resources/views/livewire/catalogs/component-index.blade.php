@@ -89,17 +89,53 @@
             aria-modal="true"
             aria-labelledby="component-modal-title"
         >
-            <div class="card w-full max-w-md p-6 shadow-lg">
+            <div class="card w-full {{ $editing ? 'max-w-md' : 'max-w-lg' }} max-h-[90vh] overflow-y-auto p-6 shadow-lg">
                 <h2 id="component-modal-title" class="mb-4 text-base font-semibold text-text-primary">
                     {{ $editing ? 'Editar componente' : 'Nuevo componente' }}
                 </h2>
 
                 <form wire:submit="save" class="space-y-4">
-                    <div>
-                        <label class="field-label">Nombre</label>
-                        <input type="text" wire:model="name" class="field-input">
-                        @error('name') <p class="field-error">{{ $message }}</p> @enderror
-                    </div>
+                    @if ($editing)
+                        <div>
+                            <label class="field-label">Nombre</label>
+                            <input type="text" wire:model="name" class="field-input">
+                            @error('name') <p class="field-error">{{ $message }}</p> @enderror
+                        </div>
+                    @else
+                        <div>
+                            <x-tag-input
+                                wire-model="names"
+                                pending-model="pendingName"
+                                label="Nombre"
+                                placeholder="Escribe un nombre y pulsa Enter o coma..."
+                                help="Separa los nombres con coma o Enter. También puedes pegar una lista copiada de Excel o Word (se divide por comas y saltos de línea). Los nombres que contengan una coma no se admiten en este modo."
+                                field="names"
+                            />
+
+                            <div class="mt-2 rounded-md border border-border-subtle bg-surface-muted p-3 text-sm" aria-live="polite">
+                                @php $validCount = collect($namesPreview)->where('problem', null)->count(); @endphp
+                                @if (count($namesPreview) === 0)
+                                    <p class="text-text-secondary">Agrega al menos un nombre para crear.</p>
+                                @else
+                                    <p class="font-medium text-text-primary">
+                                        {{ $validCount === 1 ? 'Se creará 1 componente.' : "Se crearán {$validCount} componentes." }}
+                                    </p>
+                                    @if (count($namesPreview) > \App\Livewire\Catalogs\ComponentIndex::MAX_BULK_NAMES)
+                                        <p class="mt-1 text-status-error">
+                                            Supera el máximo de {{ \App\Livewire\Catalogs\ComponentIndex::MAX_BULK_NAMES }} componentes por envío (tienes {{ count($namesPreview) }}).
+                                        </p>
+                                    @endif
+                                    <ul class="mt-2 space-y-0.5">
+                                        @foreach ($namesPreview as $row)
+                                            <li class="{{ $row['problem'] ? 'font-medium text-status-error' : 'text-text-secondary' }}">
+                                                {{ $row['value'] }}@if ($row['problem']) — {{ $row['problem'] }}@endif
+                                            </li>
+                                        @endforeach
+                                    </ul>
+                                @endif
+                            </div>
+                        </div>
+                    @endif
 
                     <div class="flex items-center gap-2">
                         <input type="checkbox" wire:model="is_active" id="is_active" class="field-checkbox">
