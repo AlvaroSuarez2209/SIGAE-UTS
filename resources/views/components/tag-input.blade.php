@@ -79,8 +79,18 @@
         <label for="{{ $inputId }}" class="field-label">{{ $label }}</label>
     @endif
 
+    {{--
+        Ajuste visual (franja vacía bajo la fila de etiquetas): `field-input`
+        trae `py-3` pensado para una sola línea de texto — aquí hay chips
+        que ya tienen su propia altura, así que ese padding de sobra queda
+        como espacio vacío debajo de la última fila. `pb-1.5` y un
+        `min-h` más bajo ganan sobre esos dos valores de `field-input`
+        porque las utilidades de Tailwind (capa "utilities") siempre pesan
+        más que una clase de componente (`@apply` en la capa "components"),
+        sin importar el orden en que aparezcan en este atributo class.
+    --}}
     <div
-        class="field-input flex min-h-[3.25rem] flex-wrap items-center gap-2"
+        class="field-input flex min-h-[2.75rem] flex-wrap items-center gap-2 pb-1.5"
         @click="$refs.input.focus()"
     >
         <template x-for="(tag, index) in tags" :key="index">
