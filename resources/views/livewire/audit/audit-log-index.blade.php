@@ -54,12 +54,12 @@
     <div class="table-shell">
         <table class="w-full table-fixed max-md:table-auto divide-y divide-border-subtle">
             <colgroup>
-                <col class="w-[16%] max-md:w-auto">
-                <col class="w-[14%] max-md:w-auto">
+                <col class="w-[15%] max-md:w-auto">
                 <col class="w-[13%] max-md:w-auto">
-                <col class="w-[14%] max-md:w-auto">
-                <col class="w-[7%] max-md:w-auto">
-                <col class="w-[24%] max-md:w-auto">
+                <col class="w-[12%] max-md:w-auto">
+                <col class="w-[13%] max-md:w-auto">
+                <col class="w-[13%] max-md:w-auto">
+                <col class="w-[22%] max-md:w-auto">
                 <col class="w-[12%] max-md:w-auto">
             </colgroup>
             <thead>
@@ -80,9 +80,9 @@
                         <td class="table-cell text-text-secondary">{{ $log->created_at->toReadable() }}</td>
                         <td class="table-cell">{{ $log->user->name ?? 'Sistema' }}</td>
                         <td class="table-cell text-text-secondary">{{ \App\Services\Audit\AuditLogPresenter::actionLabel($log->action, $log) }}</td>
-                        <td class="table-cell truncate text-text-secondary" title="{{ $log->auditableLabel() }}">{{ $log->auditableLabel() }}</td>
-                        <td class="table-cell text-text-secondary">{{ $log->ip_address ?? '—' }}</td>
-                        <td class="table-cell whitespace-normal text-text-secondary">{{ $detail }}</td>
+                        <td class="table-cell truncate text-text-secondary" title="{{ $log->auditableLabel() }}" tabindex="0">{{ $log->auditableLabel() }}</td>
+                        <td class="table-cell whitespace-nowrap font-mono text-xs text-text-secondary">{{ $log->ip_address ?? '—' }}</td>
+                        <td class="table-cell min-w-[12rem] whitespace-normal text-text-secondary">{{ $detail }}</td>
                         <td class="table-cell text-right">
                             <button type="button" wire:click="showDetail({{ $log->id }})" class="btn-text">Ver detalle</button>
                         </td>
