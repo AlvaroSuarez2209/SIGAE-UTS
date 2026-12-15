@@ -145,6 +145,24 @@ class LeadershipIndex extends Component
             'replace_effective_date.after_or_equal' => 'La fecha efectiva no puede ser anterior al inicio del liderazgo vigente.',
         ]);
 
+        // Reemplazar por el mismo líder actual no traslapa por fecha (el
+        // vigente cierra el día antes de que el nuevo empiece), así que
+        // Leadership::overlapping() no lo detectaría — se revisa aparte,
+        // directamente contra el usuario del liderazgo vigente.
+        if ($current && (int) $data['replace_user_id'] === $current->user_id) {
+            $this->addError('replace_user_id', 'El nuevo líder es el mismo que el actual; elige otra persona.');
+
+            return;
+        }
+
+        // Rama "Designar" (sin liderazgo vigente que cerrar): mismo
+        // chequeo de duplicado que LeadershipForm::save().
+        if (! $current && Leadership::overlapping((int) $data['replace_user_id'], $scope->activity_id, $scope->program_unit_id, $scope->academic_period_id, $data['replace_effective_date'], null)) {
+            $this->addError('replace_user_id', 'Este usuario ya lidera esta actividad en este programa y periodo.');
+
+            return;
+        }
+
         $previousLeaderName = $current?->user?->name;
         $newUser = User::findOrFail($data['replace_user_id']);
 

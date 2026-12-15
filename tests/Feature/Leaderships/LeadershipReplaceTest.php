@@ -369,4 +369,63 @@ class LeadershipReplaceTest extends TestCase
 
         $this->actingAs($teacher)->get('/leaderships')->assertForbidden();
     }
+
+    /**
+     * Ajustes 15-dic, prompt 4, punto 4: elegir como "nuevo líder" a quien
+     * ya es el líder vigente no traslapa por fecha (el vigente cerraría el
+     * día antes de que el "nuevo" empezara) — se bloquea con un chequeo
+     * directo, aparte de Leadership::overlapping(), y no se toca nada.
+     */
+    public function test_cannot_replace_the_vigente_leader_with_themselves(): void
+    {
+        $data = $this->scopeWithVigenteLeader();
+
+        Livewire::actingAs($data['coordination'])
+            ->test(LeadershipIndex::class)
+            ->call('openReplace', $data['leadership'])
+            ->set('replace_user_id', $data['oldLeader']->id)
+            ->set('replace_effective_date', now()->addWeek()->toDateString())
+            ->call('confirmReplace')
+            ->assertHasErrors('replace_user_id');
+
+        $this->assertDatabaseCount('leaderships', 1);
+        $this->assertNull($data['leadership']->fresh()->ends_at);
+    }
+
+    /**
+     * Rama "Designar" (sin liderazgo vigente que cerrar): mismo chequeo de
+     * duplicado que LeadershipForm::save() — si la persona elegida ya
+     * tiene OTRO liderazgo que cubre este mismo ámbito en la fecha
+     * efectiva (aunque no esté "abierto" con ends_at nulo), se bloquea.
+     */
+    public function test_cannot_designate_a_leader_who_already_covers_the_scope_on_the_effective_date(): void
+    {
+        $data = $this->scopeWithVigenteLeader();
+        // El único liderazgo del ámbito ya terminó — nadie lo cubre hoy
+        // según openLeadershipForScope(), así que la acción es "Designar".
+        $data['leadership']->update(['ends_at' => now()->subDay()->toDateString()]);
+
+        $newLeader = $this->userWithRole(RoleName::Leader);
+        // Liderazgo YA existente del candidato sobre el mismo ámbito, con
+        // fecha de fin futura (no nula) — por eso openLeadershipForScope()
+        // no lo cuenta como "vigente abierto", pero sigue cubriendo hoy.
+        Leadership::factory()->create([
+            'user_id' => $newLeader->id,
+            'academic_period_id' => $data['period']->id,
+            'program_unit_id' => $data['programUnit']->id,
+            'activity_id' => null,
+            'starts_at' => now()->subWeek(),
+            'ends_at' => now()->addMonth(),
+        ]);
+
+        Livewire::actingAs($data['coordination'])
+            ->test(LeadershipIndex::class)
+            ->call('openReplace', $data['leadership'])
+            ->set('replace_user_id', $newLeader->id)
+            ->set('replace_effective_date', now()->toDateString())
+            ->call('confirmReplace')
+            ->assertHasErrors('replace_user_id');
+
+        $this->assertDatabaseCount('leaderships', 2);
+    }
 }

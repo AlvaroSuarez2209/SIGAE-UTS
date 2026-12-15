@@ -122,6 +122,22 @@ class LeadershipForm extends LivewireComponent
         $data['activity_id'] = $data['activity_id'] ?: null;
         $data['ends_at'] = $data['ends_at'] ?: null;
 
+        $overlap = Leadership::overlapping(
+            $data['user_id'],
+            $data['activity_id'],
+            $data['program_unit_id'],
+            $data['academic_period_id'],
+            $data['starts_at'],
+            $data['ends_at'],
+            $this->leadership?->id,
+        );
+
+        if ($overlap) {
+            $this->addError('user_id', 'Este usuario ya lidera esta actividad en este programa y periodo.');
+
+            return;
+        }
+
         if ($this->leadership) {
             $this->leadership->update($data);
         } else {

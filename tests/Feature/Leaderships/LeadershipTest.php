@@ -180,6 +180,101 @@ class LeadershipTest extends TestCase
         $this->assertTrue(is_subclass_of(LeadershipAssignedNotification::class, ShouldQueue::class));
     }
 
+    /**
+     * Ajustes 15-dic, prompt 4: mismo usuario + mismo ámbito (programa +
+     * actividad-o-todo-el-programa + periodo) con vigencias que se
+     * traslapan — no se crea nada, error claro en user_id.
+     */
+    public function test_cannot_designate_a_duplicate_overlapping_leadership(): void
+    {
+        $admin = $this->userWithRole(RoleName::Administrator);
+        $leader = $this->userWithRole(RoleName::Leader);
+        $period = AcademicPeriod::factory()->create(['status' => AcademicPeriodStatus::Active]);
+        $programUnit = ProgramUnit::factory()->create();
+
+        Leadership::factory()->create([
+            'user_id' => $leader->id,
+            'academic_period_id' => $period->id,
+            'program_unit_id' => $programUnit->id,
+            'activity_id' => null,
+            'starts_at' => now()->subMonth(),
+            'ends_at' => null,
+        ]);
+
+        Livewire::actingAs($admin)
+            ->test(LeadershipForm::class)
+            ->set('user_id', $leader->id)
+            ->set('academic_period_id', $period->id)
+            ->set('program_unit_id', $programUnit->id)
+            ->set('activity_id', null)
+            ->set('starts_at', now()->toDateString())
+            ->call('save')
+            ->assertHasErrors('user_id');
+
+        $this->assertDatabaseCount('leaderships', 1);
+    }
+
+    /**
+     * Mismo usuario y mismo ámbito, pero SIN traslape real (el anterior ya
+     * terminó antes de que empiece el nuevo) — debe poder crearse.
+     */
+    public function test_designating_a_non_overlapping_leadership_for_the_same_user_and_scope_succeeds(): void
+    {
+        $admin = $this->userWithRole(RoleName::Administrator);
+        $leader = $this->userWithRole(RoleName::Leader);
+        $period = AcademicPeriod::factory()->create(['status' => AcademicPeriodStatus::Active]);
+        $programUnit = ProgramUnit::factory()->create();
+
+        Leadership::factory()->create([
+            'user_id' => $leader->id,
+            'academic_period_id' => $period->id,
+            'program_unit_id' => $programUnit->id,
+            'activity_id' => null,
+            'starts_at' => now()->subMonths(2),
+            'ends_at' => now()->subMonth(),
+        ]);
+
+        Livewire::actingAs($admin)
+            ->test(LeadershipForm::class)
+            ->set('user_id', $leader->id)
+            ->set('academic_period_id', $period->id)
+            ->set('program_unit_id', $programUnit->id)
+            ->set('activity_id', null)
+            ->set('starts_at', now()->toDateString())
+            ->call('save')
+            ->assertHasNoErrors();
+
+        $this->assertDatabaseCount('leaderships', 2);
+    }
+
+    /**
+     * Editar un liderazgo ya existente (ej. extender su fecha de fin) no
+     * debe chocar consigo mismo en la comparación de duplicados.
+     */
+    public function test_editing_a_leaderships_own_dates_does_not_trigger_the_duplicate_check_against_itself(): void
+    {
+        $admin = $this->userWithRole(RoleName::Administrator);
+        $leader = $this->userWithRole(RoleName::Leader);
+        $period = AcademicPeriod::factory()->create(['status' => AcademicPeriodStatus::Active]);
+        $programUnit = ProgramUnit::factory()->create();
+
+        $leadership = Leadership::factory()->create([
+            'user_id' => $leader->id,
+            'academic_period_id' => $period->id,
+            'program_unit_id' => $programUnit->id,
+            'activity_id' => null,
+            'starts_at' => now()->subMonth(),
+            'ends_at' => null,
+        ]);
+
+        Livewire::actingAs($admin)
+            ->test(LeadershipForm::class, ['leadership' => $leadership])
+            ->call('save')
+            ->assertHasNoErrors();
+
+        $this->assertDatabaseCount('leaderships', 1);
+    }
+
     public static function closedOrArchived(): array
     {
         return [
