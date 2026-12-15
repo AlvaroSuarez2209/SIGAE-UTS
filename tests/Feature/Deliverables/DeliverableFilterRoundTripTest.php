@@ -70,7 +70,10 @@ class DeliverableFilterRoundTripTest extends TestCase
             ->test(DeliverableIndex::class);
         $index->assertSet('periodFilter', null);
 
-        $toFormQuery = $this->queryParamsFromHref($index->html(), '/<a href="([^"]*deliverables\/'.$deliverable->id.'\/edit[^"]*)"[^>]*>Editar<\/a>/');
+        // Ajustes del 15 de diciembre, prompt 3: "Editar" es un
+        // <x-icon-button> (icono + tooltip) — el ancla es aria-label, no
+        // el texto visible dentro del <a>.
+        $toFormQuery = $this->queryParamsFromHref($index->html(), '/<a\s+href="([^"]*deliverables\/'.$deliverable->id.'\/edit[^"]*)"\s+aria-label="Editar"/');
 
         $form = Livewire::withQueryParams($toFormQuery)
             ->actingAs($admin)
@@ -97,7 +100,10 @@ class DeliverableFilterRoundTripTest extends TestCase
             ->test(DeliverableIndex::class);
         $index->assertSet('periodFilter', $period->id);
 
-        $toFormQuery = $this->queryParamsFromHref($index->html(), '/<a href="([^"]*deliverables\/'.$deliverable->id.'\/edit[^"]*)"[^>]*>Editar<\/a>/');
+        // Ajustes del 15 de diciembre, prompt 3: "Editar" es un
+        // <x-icon-button> (icono + tooltip) — el ancla es aria-label, no
+        // el texto visible dentro del <a>.
+        $toFormQuery = $this->queryParamsFromHref($index->html(), '/<a\s+href="([^"]*deliverables\/'.$deliverable->id.'\/edit[^"]*)"\s+aria-label="Editar"/');
 
         $form = Livewire::withQueryParams($toFormQuery)
             ->actingAs($admin)

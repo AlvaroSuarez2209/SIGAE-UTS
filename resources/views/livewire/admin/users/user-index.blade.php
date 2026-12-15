@@ -77,29 +77,27 @@
                             <x-active-badge :active="$user->is_active" />
                         </td>
                         <td class="table-cell text-right">
-                            <a href="{{ route('admin.users.edit', [$user, 'search' => $search, 'roleFilter' => $roleFilter]) }}" class="btn-text">Editar</a>
+                            <x-table-actions>
+                                <x-icon-button icon="pencil" label="Editar" :href="route('admin.users.edit', [$user, 'search' => $search, 'roleFilter' => $roleFilter])" />
 
-                            @if (! auth()->user()->is($user))
-                                @if ($user->is_active)
-                                    <button
-                                        type="button"
-                                        class="btn-text ml-4 text-text-secondary"
-                                        @click="$dispatch('confirm-modal', {
-                                            title: 'Desactivar usuario',
-                                            body: '¿Desactivar a <strong>{{ e($user->name) }}</strong>? No podrá iniciar sesión mientras esté desactivado.',
-                                            confirmLabel: 'Desactivar',
-                                            variant: 'warning',
-                                            action: () => $wire.toggleActive({{ $user->id }}),
-                                        })"
-                                    >
-                                        Desactivar
-                                    </button>
-                                @else
-                                    <button type="button" wire:click="toggleActive({{ $user->id }})" class="btn-text ml-4 text-text-secondary">
-                                        Activar
-                                    </button>
+                                @if (! auth()->user()->is($user))
+                                    @if ($user->is_active)
+                                        <x-icon-button
+                                            icon="power"
+                                            label="Desactivar"
+                                            @click="$dispatch('confirm-modal', {
+                                                title: 'Desactivar usuario',
+                                                body: '¿Desactivar a <strong>{{ e($user->name) }}</strong>? No podrá iniciar sesión mientras esté desactivado.',
+                                                confirmLabel: 'Desactivar',
+                                                variant: 'warning',
+                                                action: () => $wire.toggleActive({{ $user->id }}),
+                                            })"
+                                        />
+                                    @else
+                                        <x-icon-button icon="power" label="Activar" wire:click="toggleActive({{ $user->id }})" />
+                                    @endif
                                 @endif
-                            @endif
+                            </x-table-actions>
                         </td>
                     </tr>
                 @empty

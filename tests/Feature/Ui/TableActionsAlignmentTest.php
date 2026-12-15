@@ -28,12 +28,18 @@ use Tests\TestCase;
 /**
  * Ajuste de alineación: la celda "Acciones" de los 7 listados de
  * catálogo usa <x-table-actions> (fila flex, sin salto de línea) y
- * <x-table-toggle-slot> (ancho mínimo fijo para el botón que cambia de
- * texto según el estado) para que "Editar" y "Eliminar" queden siempre
- * en la misma posición horizontal, sea la fila activa o inactiva. Esta
- * prueba no mide píxeles — confirma que el marcado compartido (mismas
- * clases, mismo ancho mínimo) se repite idéntico en cada fila, sin
- * importar su estado.
+ * <x-table-toggle-slot> (ancho mínimo fijo para el botón que cambia según
+ * el estado) para que "Editar" y "Eliminar" queden siempre en la misma
+ * posición horizontal, sea la fila activa o inactiva. Esta prueba no mide
+ * píxeles — confirma que el marcado compartido (mismas clases, mismo
+ * ancho mínimo) se repite idéntico en cada fila, sin importar su estado.
+ *
+ * Ajustes del 15 de diciembre, prompt 3: "Editar"/"Activar"/"Desactivar"/
+ * "Eliminar" pasaron de texto a <x-icon-button> (icono + tooltip). Cada
+ * uno mide siempre 2.5rem (40×40px, h-10 w-10) sin importar la palabra
+ * que antes mostraba — por eso el ancho mínimo por defecto del slot
+ * central baja de 7rem (la palabra más larga, "Desactivar") a 2.5rem (un
+ * solo icono), y Periodos de 10rem a 5.5rem (dos iconos + gap-2).
  */
 class TableActionsAlignmentTest extends TestCase
 {
@@ -58,9 +64,8 @@ class TableActionsAlignmentTest extends TestCase
 
     /**
      * Ajuste de separación: justify-center en el slot (no el
-     * flex-start por defecto), para que "Activar"/"Desactivar" queden
-     * centrados en el ancho reservado y no dejen un hueco desigual
-     * junto a "Editar" según cuál de los dos textos se muestre.
+     * flex-start por defecto), para que el botón quede centrado en el
+     * ancho reservado.
      */
     private const TOGGLE_SLOT_CLASSES = 'inline-flex items-center justify-center gap-2';
 
@@ -73,7 +78,7 @@ class TableActionsAlignmentTest extends TestCase
 
         $this->assertSame(2, substr_count($html, self::WRAPPER_CLASSES));
         $this->assertSame(2, substr_count($html, self::TOGGLE_SLOT_CLASSES));
-        $this->assertSame(2, substr_count($html, 'style="min-width: 7rem"'));
+        $this->assertSame(2, substr_count($html, 'style="min-width: 2.5rem"'));
     }
 
     public function test_subcomponent_active_and_inactive_rows_share_the_same_actions_structure(): void
@@ -85,7 +90,7 @@ class TableActionsAlignmentTest extends TestCase
 
         $this->assertSame(2, substr_count($html, self::WRAPPER_CLASSES));
         $this->assertSame(2, substr_count($html, self::TOGGLE_SLOT_CLASSES));
-        $this->assertSame(2, substr_count($html, 'style="min-width: 7rem"'));
+        $this->assertSame(2, substr_count($html, 'style="min-width: 2.5rem"'));
     }
 
     public function test_activity_active_and_inactive_rows_share_the_same_actions_structure(): void
@@ -97,7 +102,7 @@ class TableActionsAlignmentTest extends TestCase
 
         $this->assertSame(2, substr_count($html, self::WRAPPER_CLASSES));
         $this->assertSame(2, substr_count($html, self::TOGGLE_SLOT_CLASSES));
-        $this->assertSame(2, substr_count($html, 'style="min-width: 7rem"'));
+        $this->assertSame(2, substr_count($html, 'style="min-width: 2.5rem"'));
     }
 
     public function test_program_unit_active_and_inactive_rows_share_the_same_actions_structure(): void
@@ -109,7 +114,7 @@ class TableActionsAlignmentTest extends TestCase
 
         $this->assertSame(2, substr_count($html, self::WRAPPER_CLASSES));
         $this->assertSame(2, substr_count($html, self::TOGGLE_SLOT_CLASSES));
-        $this->assertSame(2, substr_count($html, 'style="min-width: 7rem"'));
+        $this->assertSame(2, substr_count($html, 'style="min-width: 2.5rem"'));
     }
 
     public function test_commitment_active_and_inactive_rows_share_the_same_actions_structure(): void
@@ -121,7 +126,7 @@ class TableActionsAlignmentTest extends TestCase
 
         $this->assertSame(2, substr_count($html, self::WRAPPER_CLASSES));
         $this->assertSame(2, substr_count($html, self::TOGGLE_SLOT_CLASSES));
-        $this->assertSame(2, substr_count($html, 'style="min-width: 7rem"'));
+        $this->assertSame(2, substr_count($html, 'style="min-width: 2.5rem"'));
     }
 
     public function test_template_active_and_inactive_rows_share_the_same_actions_structure(): void
@@ -133,15 +138,16 @@ class TableActionsAlignmentTest extends TestCase
 
         $this->assertSame(2, substr_count($html, self::WRAPPER_CLASSES));
         $this->assertSame(2, substr_count($html, self::TOGGLE_SLOT_CLASSES));
-        $this->assertSame(2, substr_count($html, 'style="min-width: 7rem"'));
+        $this->assertSame(2, substr_count($html, 'style="min-width: 2.5rem"'));
     }
 
     /**
      * Periodos es el caso más exigente: según el estado puede mostrar 0
      * ("archived"), 1 ("planning"/"active") o 2 botones a la vez
      * ("closed": Archivar + Reabrir) en el slot central — las cuatro
-     * filas deben reservar exactamente el mismo ancho (10rem) de todas
-     * formas, para que "Editar" y "Eliminar" no se muevan entre ellas.
+     * filas deben reservar exactamente el mismo ancho (5.5rem: 2 iconos
+     * de 2.5rem + 1 gap-2 de 0.5rem) de todas formas, para que "Editar" y
+     * "Eliminar" no se muevan entre ellas.
      */
     public function test_period_rows_of_every_status_share_the_same_actions_structure(): void
     {
@@ -154,23 +160,22 @@ class TableActionsAlignmentTest extends TestCase
 
         $this->assertSame(4, substr_count($html, self::WRAPPER_CLASSES));
         $this->assertSame(4, substr_count($html, self::TOGGLE_SLOT_CLASSES));
-        $this->assertSame(4, substr_count($html, 'style="min-width: 10rem"'));
+        $this->assertSame(4, substr_count($html, 'style="min-width: 5.5rem"'));
     }
 
     /**
-     * Ajuste de separación: "Eliminar" solo lleva un poco más de
-     * margen (ml-2) encima del gap-4 uniforme de <x-table-actions> —
-     * nunca el ml-6 anterior, que sumado al gap-4 lo aislaba demasiado
-     * de "Desactivar". Se verifica en la fuente de .btn-delete (una
-     * clase de componentes de Tailwind compilada por @apply: el HTML
-     * solo imprime class="btn-delete", nunca las utilidades sueltas),
-     * no en el HTML renderizado.
+     * Ajustes del 15 de diciembre, prompt 3: con <x-icon-button> ya no
+     * hace falta ningún margen extra para compensar palabras de distinto
+     * largo ("Desactivar" vs "Activar") — los tres botones de una fila
+     * (Editar, el del slot central, Eliminar) miden siempre 2.5rem y se
+     * separan solo por el gap-4 uniforme de <x-table-actions>.
      */
-    public function test_the_delete_button_keeps_only_a_small_extra_margin_over_the_uniform_gap(): void
+    public function test_every_action_button_in_a_row_is_the_same_fixed_size(): void
     {
-        $css = file_get_contents(resource_path('css/app.css'));
+        Component::factory()->create(['is_active' => true]);
 
-        $this->assertMatchesRegularExpression('/\.btn-delete\s*\{[^}]*\bml-2\b/s', $css);
-        $this->assertDoesNotMatchRegularExpression('/\.btn-delete\s*\{[^}]*\bml-6\b/s', $css);
+        $html = Livewire::actingAs($this->admin())->test(ComponentIndex::class)->html();
+
+        $this->assertSame(3, substr_count($html, 'inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-md'));
     }
 }

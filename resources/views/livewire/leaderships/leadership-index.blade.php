@@ -57,33 +57,31 @@
                             {{ $leadership->ends_at?->toReadable() ?? 'vigente' }}
                         </td>
                         <td class="table-cell text-right whitespace-nowrap">
-                            <a href="{{ route('leaderships.edit', [$leadership, 'search' => $search, 'periodFilter' => $periodFilter ?? '']) }}" class="btn-text">Editar</a>
-                            @unless ($leadership->ends_at)
-                                <button
-                                    type="button"
-                                    class="btn-text ml-4 text-text-secondary"
-                                    @click="$dispatch('confirm-modal', {
-                                        title: 'Finalizar liderazgo',
-                                        body: '¿Finalizar este liderazgo hoy? Se registrará la fecha actual como fecha de fin.',
-                                        confirmLabel: 'Finalizar',
-                                        variant: 'warning',
-                                        action: () => $wire.endNow({{ $leadership->id }}),
-                                    })"
-                                >
-                                    Finalizar
-                                </button>
-                            @endunless
-                            @php
-                                $scopeKey = "{$leadership->program_unit_id}|{$leadership->activity_id}|{$leadership->academic_period_id}";
-                                $periodIsOpen = in_array($leadership->academicPeriod->status->value, ['planning', 'active'], true);
-                                $isOpenRow = $leadership->ends_at === null;
-                                $replacementLabel = $isOpenRow ? 'Reemplazar líder' : (! $openScopeKeys->contains($scopeKey) ? 'Designar líder' : null);
-                            @endphp
-                            @if ($periodIsOpen && $replacementLabel)
-                                <button type="button" class="btn-text ml-4" wire:click="openReplace({{ $leadership->id }})">
-                                    {{ $replacementLabel }}
-                                </button>
-                            @endif
+                            <x-table-actions>
+                                <x-icon-button icon="pencil" label="Editar" :href="route('leaderships.edit', [$leadership, 'search' => $search, 'periodFilter' => $periodFilter ?? ''])" />
+                                @unless ($leadership->ends_at)
+                                    <x-icon-button
+                                        icon="power"
+                                        label="Finalizar"
+                                        @click="$dispatch('confirm-modal', {
+                                            title: 'Finalizar liderazgo',
+                                            body: '¿Finalizar este liderazgo hoy? Se registrará la fecha actual como fecha de fin.',
+                                            confirmLabel: 'Finalizar',
+                                            variant: 'warning',
+                                            action: () => $wire.endNow({{ $leadership->id }}),
+                                        })"
+                                    />
+                                @endunless
+                                @php
+                                    $scopeKey = "{$leadership->program_unit_id}|{$leadership->activity_id}|{$leadership->academic_period_id}";
+                                    $periodIsOpen = in_array($leadership->academicPeriod->status->value, ['planning', 'active'], true);
+                                    $isOpenRow = $leadership->ends_at === null;
+                                    $replacementLabel = $isOpenRow ? 'Reemplazar líder' : (! $openScopeKeys->contains($scopeKey) ? 'Designar líder' : null);
+                                @endphp
+                                @if ($periodIsOpen && $replacementLabel)
+                                    <x-icon-button icon="swap" :label="$replacementLabel" wire:click="openReplace({{ $leadership->id }})" />
+                                @endif
+                            </x-table-actions>
                         </td>
                     </tr>
                 @empty

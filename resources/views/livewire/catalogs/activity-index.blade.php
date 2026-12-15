@@ -50,12 +50,12 @@
                         </td>
                         <td class="table-cell text-right">
                             <x-table-actions>
-                                <button type="button" wire:click="openEdit({{ $activity->id }})" class="btn-text">Editar</button>
+                                <x-icon-button icon="pencil" label="Editar" wire:click="openEdit({{ $activity->id }})" />
                                 <x-table-toggle-slot>
                                     @if ($activity->is_active)
-                                        <button
-                                            type="button"
-                                            class="btn-text text-text-secondary"
+                                        <x-icon-button
+                                            icon="power"
+                                            label="Desactivar"
                                             @click="$dispatch('confirm-modal', {
                                                 title: 'Desactivar actividad',
                                                 body: '¿Desactivar la actividad <strong>{{ e($activity->name) }}</strong>? Ya no estará disponible para nuevas asignaciones o entregables, pero las asignaciones y entregables ya creados no se ven afectados.',
@@ -63,11 +63,9 @@
                                                 variant: 'warning',
                                                 action: () => $wire.toggleActive({{ $activity->id }}),
                                             })"
-                                        >Desactivar</button>
+                                        />
                                     @else
-                                        <button type="button" wire:click="toggleActive({{ $activity->id }})" class="btn-text text-text-secondary">
-                                            Activar
-                                        </button>
+                                        <x-icon-button icon="power" label="Activar" wire:click="toggleActive({{ $activity->id }})" />
                                     @endif
                                 </x-table-toggle-slot>
                                 @can('delete', $activity)

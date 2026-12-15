@@ -58,9 +58,20 @@ class AcademicPeriodDeletionTest extends TestCase
 
         $html = Livewire::actingAs($this->admin())->test(PeriodIndex::class)->html();
 
-        $this->assertStringContainsString('btn-delete', $html);
+        // Ajustes del 15 de diciembre, prompt 3: "Eliminar" es ahora un
+        // <x-icon-button> — su clase SIEMPRE incluye la variante Tailwind
+        // "disabled:cursor-not-allowed" (se aplica solo SI el atributo
+        // disabled está presente), así que buscar "cursor-not-allowed" en
+        // todo el HTML ya no prueba nada; se aísla la etiqueta <button> y
+        // se confirma que el atributo disabled real no está.
+        $this->assertStringContainsString('aria-label="Eliminar"', $html);
         $this->assertStringContainsString('openDeleteConfirmation('.$period->id.')', $html);
-        $this->assertStringNotContainsString('cursor-not-allowed', $html);
+        preg_match('/<button[^>]*openDeleteConfirmation\('.$period->id.'\)[^>]*>/', $html, $deleteButton);
+        $this->assertNotEmpty($deleteButton, 'No se encontró el botón Eliminar de este periodo.');
+        // \bdisabled\b(?!:) excluye las clases Tailwind "disabled:*" (la
+        // variante siempre está en el string estático) y solo atrapa el
+        // atributo HTML real (disabled, disabled="disabled").
+        $this->assertDoesNotMatchRegularExpression('/\bdisabled\b(?!:)/', $deleteButton[0]);
     }
 
     public function test_opening_the_modal_without_dependents_shows_the_confirmation_variant(): void

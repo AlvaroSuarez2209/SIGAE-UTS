@@ -63,7 +63,7 @@
                             </a>
                         </td>
                         <td class="table-cell text-right">
-                            <a href="{{ route('deliverables.edit', [$deliverable, 'periodFilter' => $periodFilter ?? '']) }}" class="btn-text">Editar</a>
+                            <x-icon-button icon="pencil" label="Editar" :href="route('deliverables.edit', [$deliverable, 'periodFilter' => $periodFilter ?? ''])" />
                         </td>
                     </tr>
                 @empty

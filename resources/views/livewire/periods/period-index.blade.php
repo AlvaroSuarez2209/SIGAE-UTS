@@ -30,13 +30,14 @@
                         </td>
                         <td class="table-cell text-right">
                             <x-table-actions>
-                                <button type="button" wire:click="openEdit({{ $period->id }})" class="btn-text">Editar</button>
+                                <x-icon-button icon="pencil" label="Editar" wire:click="openEdit({{ $period->id }})" />
 
-                                <x-table-toggle-slot min-width="10rem">
+                                <x-table-toggle-slot min-width="5.5rem">
                                     @if ($period->status->value === 'planning')
-                                        <button
-                                            type="button"
-                                            class="btn-text text-status-success"
+                                        <x-icon-button
+                                            icon="power"
+                                            label="Activar periodo"
+                                            variant="success"
                                             @click="$dispatch('confirm-modal', {
                                                 title: 'Activar periodo académico',
                                                 body: '¿Activar el periodo <strong>{{ e($period->name) }}</strong>? Los docentes podrán empezar a cargar evidencias para este periodo.',
@@ -44,11 +45,11 @@
                                                 variant: 'success',
                                                 action: () => $wire.activate({{ $period->id }}),
                                             })"
-                                        >Activar</button>
+                                        />
                                     @elseif ($period->status->value === 'active')
-                                        <button
-                                            type="button"
-                                            class="btn-text text-status-warning"
+                                        <x-icon-button
+                                            icon="lock-closed"
+                                            label="Cerrar periodo"
                                             @click="$dispatch('confirm-modal', {
                                                 title: 'Cerrar periodo académico',
                                                 body: '¿Cerrar el periodo <strong>{{ e($period->name) }}</strong>? Esta acción bloqueará las cargas y modificaciones ordinarias para este periodo.',
@@ -56,11 +57,11 @@
                                                 variant: 'warning',
                                                 action: () => $wire.close({{ $period->id }}),
                                             })"
-                                        >Cerrar</button>
+                                        />
                                     @elseif ($period->status->value === 'closed')
-                                        <button
-                                            type="button"
-                                            class="btn-text text-secondary"
+                                        <x-icon-button
+                                            icon="lock-closed"
+                                            label="Archivar periodo"
                                             @click="$dispatch('confirm-modal', {
                                                 title: 'Archivar periodo académico',
                                                 body: '¿Archivar el periodo <strong>{{ e($period->name) }}</strong>? Pasará a un estado de solo lectura.',
@@ -68,10 +69,10 @@
                                                 variant: 'secondary',
                                                 action: () => $wire.archive({{ $period->id }}),
                                             })"
-                                        >Archivar</button>
-                                        <button
-                                            type="button"
-                                            class="btn-text text-text-secondary"
+                                        />
+                                        <x-icon-button
+                                            icon="lock-open"
+                                            label="Reabrir periodo"
                                             @click="$dispatch('confirm-modal', {
                                                 title: 'Reabrir periodo académico',
                                                 body: '¿Reabrir el periodo <strong>{{ e($period->name) }}</strong>? Es una excepción que quedará registrada.',
@@ -79,7 +80,7 @@
                                                 variant: 'warning',
                                                 action: () => $wire.reopen({{ $period->id }}),
                                             })"
-                                        >Reabrir</button>
+                                        />
                                     @endif
                                 </x-table-toggle-slot>
 

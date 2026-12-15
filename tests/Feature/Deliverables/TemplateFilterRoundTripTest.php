@@ -66,7 +66,10 @@ class TemplateFilterRoundTripTest extends TestCase
         $index->assertSet('search', 'Buscable');
         $index->assertSet('statusFilter', 'active');
 
-        $toFormQuery = $this->queryParamsFromHref($index->html(), '/<a href="([^"]*deliverable-templates\/'.$template->id.'\/edit[^"]*)"[^>]*>Editar<\/a>/');
+        // Ajustes del 15 de diciembre, prompt 3: "Editar" es un
+        // <x-icon-button> (icono + tooltip) — el ancla es aria-label, no
+        // el texto visible dentro del <a>.
+        $toFormQuery = $this->queryParamsFromHref($index->html(), '/<a\s+href="([^"]*deliverable-templates\/'.$template->id.'\/edit[^"]*)"\s+aria-label="Editar"/');
 
         $form = Livewire::withQueryParams($toFormQuery)
             ->actingAs($admin)

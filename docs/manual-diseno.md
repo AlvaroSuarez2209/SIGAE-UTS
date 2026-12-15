@@ -187,6 +187,43 @@ de forma consistente en los 10 módulos funcionales:
   azul de marca sólido, para que el degradado siga funcionando como una
   señal reconocible de "esto es la marca hablando", no como decoración
   repetida en cada botón.
+- **`<x-icon-button icon label variant href>`** (ajustes del 15 de
+  diciembre, prompt 3) — botón de ACCIÓN SECUNDARIA como icono con
+  tooltip, para dos contextos únicamente: acciones por fila en tablas de
+  gestión (Catálogos, Periodos, Usuarios, Asignaciones, Liderazgos,
+  Plantillas, Entregables) y acciones secundarias dentro de sus propias
+  vistas de creación/edición. Ejemplos: Editar, Eliminar, Activar/
+  Desactivar, Ver, Reemplazar/Designar líder, Reabrir/Cerrar/Archivar
+  periodo. Nunca para: botones principales de un formulario (Guardar,
+  Crear, Enviar, Siguiente, Anterior, Confirmar — esos siguen en texto,
+  `.btn-primary`/`.btn-secondary`), botones de `<x-confirm-modal>`, ni
+  las pantallas de Docente (Mis entregables, EvidenceWorkspace) o de
+  Revisión — esas se quedan con texto porque ahí la acción es la tarea
+  principal de la pantalla, no un atajo secundario dentro de una lista.
+  Reglas fijas del componente, no opcionales por vista:
+  - Variantes `neutral` (gris, por defecto), `danger` (rojo — Eliminar) y
+    `success` (verde); modo botón (`wire:click`, `@click`) o enlace
+    (`href`) con el mismo aspecto visual en los dos.
+  - El tooltip aparece con el mouse (hover) Y con el teclado
+    (`focus-visible`) — nunca depende de uno solo de los dos — y se
+    arma con CSS puro (`group-hover`/`group-focus-visible`), sin ninguna
+    librería nueva. `title` y `aria-label` quedan de respaldo nativo
+    para táctil y lectores de pantalla.
+  - Accesible siempre: `aria-label` con el mismo texto del tooltip y un
+    `<span class="sr-only">` con esa misma etiqueta — así
+    `assertSee('Editar')` en las pruebas y cualquier lector de pantalla
+    siguen encontrando el texto, aunque visualmente solo se vea un
+    icono. Área táctil fija de 40×40px (`h-10 w-10`) en los dos modos.
+  - Activar/Desactivar es un solo icono (`power`) cuyo tooltip dice la
+    acción que el clic VA A HACER ("Desactivar" en una fila activa,
+    "Activar" en una inactiva), nunca el estado actual de la fila.
+  - `<x-table-toggle-slot>` sigue reservando el ancho del botón central
+    que cambia según el estado de la fila, para que "Editar" y
+    "Eliminar" no se desplacen entre filas — con iconos de tamaño fijo
+    el ancho mínimo por defecto bajó de 7rem (la palabra más larga,
+    "Desactivar") a 2.5rem (un solo icono); Periodos sigue pasando un
+    valor mayor (5.5rem) porque su estado "Cerrado" muestra 2 iconos a
+    la vez ("Archivar" + "Reabrir").
 - **Clases de formulario** (`.field-label`, `.field-input`, `.field-help`,
   `.field-error`, `.field-checkbox`, `.field-radio`) — validación en línea
   siempre visible bajo el campo correspondiente, nunca solo en un resumen

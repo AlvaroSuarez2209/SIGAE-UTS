@@ -66,7 +66,10 @@ class UserFilterRoundTripTest extends TestCase
         $index->assertSet('search', 'Teodora');
         $index->assertSet('roleFilter', 'teacher');
 
-        $toFormQuery = $this->queryParamsFromHref($index->html(), '/<a href="([^"]*admin\/users\/'.$teacher->id.'\/edit[^"]*)"[^>]*>Editar<\/a>/');
+        // Ajustes del 15 de diciembre, prompt 3: "Editar" pasó a ser un
+        // <x-icon-button> (icono + tooltip), sin texto visible dentro del
+        // <a> — el ancla ahora es aria-label="Editar", no ">Editar</a>".
+        $toFormQuery = $this->queryParamsFromHref($index->html(), '/<a\s+href="([^"]*admin\/users\/'.$teacher->id.'\/edit[^"]*)"\s+aria-label="Editar"/');
 
         $form = Livewire::withQueryParams($toFormQuery)
             ->actingAs($admin)

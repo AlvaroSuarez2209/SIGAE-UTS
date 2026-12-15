@@ -46,12 +46,12 @@
                         </td>
                         <td class="table-cell text-right">
                             <x-table-actions>
-                                <button type="button" wire:click="openEdit({{ $commitment->id }})" class="btn-text">Editar</button>
+                                <x-icon-button icon="pencil" label="Editar" wire:click="openEdit({{ $commitment->id }})" />
                                 <x-table-toggle-slot>
                                     @if ($commitment->is_active)
-                                        <button
-                                            type="button"
-                                            class="btn-text text-text-secondary"
+                                        <x-icon-button
+                                            icon="power"
+                                            label="Desactivar"
                                             @click="$dispatch('confirm-modal', {
                                                 title: 'Desactivar compromiso',
                                                 body: '¿Desactivar el compromiso <strong>{{ e($commitment->name) }}</strong>? Ya no estará disponible para crear nuevos entregables transversales a partir de él, pero los entregables ya creados no se ven afectados.',
@@ -59,11 +59,9 @@
                                                 variant: 'warning',
                                                 action: () => $wire.toggleActive({{ $commitment->id }}),
                                             })"
-                                        >Desactivar</button>
+                                        />
                                     @else
-                                        <button type="button" wire:click="toggleActive({{ $commitment->id }})" class="btn-text text-text-secondary">
-                                            Activar
-                                        </button>
+                                        <x-icon-button icon="power" label="Activar" wire:click="toggleActive({{ $commitment->id }})" />
                                     @endif
                                 </x-table-toggle-slot>
                                 @can('delete', $commitment)

@@ -42,12 +42,12 @@
                         </td>
                         <td class="table-cell text-right">
                             <x-table-actions>
-                                <button type="button" wire:click="openEdit({{ $componentRow->id }})" class="btn-text">Editar</button>
+                                <x-icon-button icon="pencil" label="Editar" wire:click="openEdit({{ $componentRow->id }})" />
                                 <x-table-toggle-slot>
                                     @if ($componentRow->is_active)
-                                        <button
-                                            type="button"
-                                            class="btn-text text-text-secondary"
+                                        <x-icon-button
+                                            icon="power"
+                                            label="Desactivar"
                                             @click="$dispatch('confirm-modal', {
                                                 title: 'Desactivar componente',
                                                 body: '¿Desactivar el componente <strong>{{ e($componentRow->name) }}</strong>? Ya no estará disponible para crear nuevas actividades, pero las actividades ya creadas no se ven afectadas.',
@@ -55,11 +55,9 @@
                                                 variant: 'warning',
                                                 action: () => $wire.toggleActive({{ $componentRow->id }}),
                                             })"
-                                        >Desactivar</button>
+                                        />
                                     @else
-                                        <button type="button" wire:click="toggleActive({{ $componentRow->id }})" class="btn-text text-text-secondary">
-                                            Activar
-                                        </button>
+                                        <x-icon-button icon="power" label="Activar" wire:click="toggleActive({{ $componentRow->id }})" />
                                     @endif
                                 </x-table-toggle-slot>
                                 @can('delete', $componentRow)

@@ -70,7 +70,10 @@ class LeadershipFilterRoundTripTest extends TestCase
             ->test(LeadershipIndex::class);
         $index->assertSet('periodFilter', null);
 
-        $toFormQuery = $this->queryParamsFromHref($index->html(), '/<a href="([^"]*leaderships\/'.$leadership->id.'\/edit[^"]*)"[^>]*>Editar<\/a>/');
+        // Ajustes del 15 de diciembre, prompt 3: "Editar" es un
+        // <x-icon-button> (icono + tooltip) — el ancla es aria-label, no
+        // el texto visible dentro del <a>.
+        $toFormQuery = $this->queryParamsFromHref($index->html(), '/<a\s+href="([^"]*leaderships\/'.$leadership->id.'\/edit[^"]*)"\s+aria-label="Editar"/');
 
         $form = Livewire::withQueryParams($toFormQuery)
             ->actingAs($admin)
@@ -99,7 +102,10 @@ class LeadershipFilterRoundTripTest extends TestCase
             ->test(LeadershipIndex::class);
         $index->assertSet('search', 'Laura');
 
-        $toFormQuery = $this->queryParamsFromHref($index->html(), '/<a href="([^"]*leaderships\/'.$leadership->id.'\/edit[^"]*)"[^>]*>Editar<\/a>/');
+        // Ajustes del 15 de diciembre, prompt 3: "Editar" es un
+        // <x-icon-button> (icono + tooltip) — el ancla es aria-label, no
+        // el texto visible dentro del <a>.
+        $toFormQuery = $this->queryParamsFromHref($index->html(), '/<a\s+href="([^"]*leaderships\/'.$leadership->id.'\/edit[^"]*)"\s+aria-label="Editar"/');
 
         $form = Livewire::withQueryParams($toFormQuery)
             ->actingAs($admin)

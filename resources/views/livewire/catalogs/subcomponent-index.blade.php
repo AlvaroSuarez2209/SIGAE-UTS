@@ -48,12 +48,12 @@
                         </td>
                         <td class="table-cell text-right">
                             <x-table-actions>
-                                <button type="button" wire:click="openEdit({{ $subcomponent->id }})" class="btn-text">Editar</button>
+                                <x-icon-button icon="pencil" label="Editar" wire:click="openEdit({{ $subcomponent->id }})" />
                                 <x-table-toggle-slot>
                                     @if ($subcomponent->is_active)
-                                        <button
-                                            type="button"
-                                            class="btn-text text-text-secondary"
+                                        <x-icon-button
+                                            icon="power"
+                                            label="Desactivar"
                                             @click="$dispatch('confirm-modal', {
                                                 title: 'Desactivar subcomponente',
                                                 body: '¿Desactivar el subcomponente <strong>{{ e($subcomponent->name) }}</strong>? Ya no estará disponible para asociarlo a nuevas actividades, pero las actividades ya creadas no se ven afectadas.',
@@ -61,11 +61,9 @@
                                                 variant: 'warning',
                                                 action: () => $wire.toggleActive({{ $subcomponent->id }}),
                                             })"
-                                        >Desactivar</button>
+                                        />
                                     @else
-                                        <button type="button" wire:click="toggleActive({{ $subcomponent->id }})" class="btn-text text-text-secondary">
-                                            Activar
-                                        </button>
+                                        <x-icon-button icon="power" label="Activar" wire:click="toggleActive({{ $subcomponent->id }})" />
                                     @endif
                                 </x-table-toggle-slot>
                                 @can('delete', $subcomponent)

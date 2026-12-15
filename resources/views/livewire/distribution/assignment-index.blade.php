@@ -71,7 +71,7 @@
                         </td>
                         <td class="table-cell text-right text-text-secondary">{{ rtrim(rtrim($assignment->assigned_hours, '0'), '.') }}</td>
                         <td class="table-cell text-right">
-                            <a href="{{ route('distribution.edit', [$assignment, 'search' => $search, 'periodFilter' => $periodFilter ?? '']) }}" class="btn-text">Editar</a>
+                            <x-icon-button icon="pencil" label="Editar" :href="route('distribution.edit', [$assignment, 'search' => $search, 'periodFilter' => $periodFilter ?? ''])" />
                         </td>
                     </tr>
                 @empty

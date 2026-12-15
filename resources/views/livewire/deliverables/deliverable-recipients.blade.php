@@ -30,7 +30,7 @@
                             <x-status-badge :status="$evidence->status" />
                         </td>
                         <td class="table-cell text-right">
-                            <a href="{{ route('my-deliverables.show', $evidence) }}" class="btn-text">Ver evidencia</a>
+                            <x-icon-button icon="eye" label="Ver evidencia" :href="route('my-deliverables.show', $evidence)" />
                         </td>
                     </tr>
                 @empty

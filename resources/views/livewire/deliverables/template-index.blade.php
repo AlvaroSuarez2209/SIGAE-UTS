@@ -49,12 +49,12 @@
                         </td>
                         <td class="table-cell text-right">
                             <x-table-actions>
-                                <a href="{{ route('deliverable-templates.edit', [$template, 'search' => $search, 'statusFilter' => $statusFilter]) }}" class="btn-text">Editar</a>
+                                <x-icon-button icon="pencil" label="Editar" :href="route('deliverable-templates.edit', [$template, 'search' => $search, 'statusFilter' => $statusFilter])" />
                                 <x-table-toggle-slot>
                                     @if ($template->is_active)
-                                        <button
-                                            type="button"
-                                            class="btn-text text-text-secondary"
+                                        <x-icon-button
+                                            icon="power"
+                                            label="Desactivar"
                                             @click="$dispatch('confirm-modal', {
                                                 title: 'Desactivar plantilla',
                                                 body: '¿Desactivar la plantilla <strong>{{ e($template->name) }}</strong>? Ya no estará disponible para crear nuevos entregables a partir de ella, pero los entregables ya creados no se ven afectados.',
@@ -62,11 +62,9 @@
                                                 variant: 'warning',
                                                 action: () => $wire.toggleActive({{ $template->id }}),
                                             })"
-                                        >Desactivar</button>
+                                        />
                                     @else
-                                        <button type="button" wire:click="toggleActive({{ $template->id }})" class="btn-text text-text-secondary">
-                                            Activar
-                                        </button>
+                                        <x-icon-button icon="power" label="Activar" wire:click="toggleActive({{ $template->id }})" />
                                     @endif
                                 </x-table-toggle-slot>
                                 @can('delete', $template)
