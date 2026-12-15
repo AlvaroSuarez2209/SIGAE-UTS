@@ -709,7 +709,10 @@ class DeliverableTest extends TestCase
             ->test(DeliverableForm::class)
             ->assertSet('step', 1)
             ->call('nextStep')
-            ->assertHasErrors(['academic_period_id', 'activity_id'])
+            // Ajustes 15-dic, prompt 5: 'activity_id' se mudó al paso 2
+            // junto con 'name', así que el paso 1 ya no lo exige.
+            ->assertHasErrors(['academic_period_id'])
+            ->assertHasNoErrors('activity_id')
             ->assertSet('step', 1)
             ->assertSet('maxStepReached', 1);
     }
@@ -724,17 +727,18 @@ class DeliverableTest extends TestCase
             ->test(DeliverableForm::class)
             ->set('academic_period_id', $period->id)
             ->set('scope_type', 'activity')
-            ->set('activity_id', $activity->id)
             ->call('nextStep')
             ->assertHasNoErrors()
             ->assertSet('step', 2);
 
-        // El paso 2 exige 'name': sin él no debe dejar avanzar al paso 3.
+        // El paso 2 ahora exige 'activity_id' (mudado desde el paso 1) y
+        // 'name': sin ninguno de los dos no debe dejar avanzar al paso 3.
         $component->call('nextStep')
-            ->assertHasErrors('name')
+            ->assertHasErrors(['activity_id', 'name'])
             ->assertSet('step', 2);
 
-        $component->set($this->baseFormState())
+        $component->set('activity_id', $activity->id)
+            ->set($this->baseFormState())
             ->call('nextStep')
             ->assertHasNoErrors()
             ->assertSet('step', 3)

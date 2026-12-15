@@ -9,10 +9,12 @@ use App\Enums\RoleName;
 use App\Livewire\Concerns\HasReferenceFileUploads;
 use App\Models\AcademicPeriod;
 use App\Models\Activity;
+use App\Models\Component as ActivityComponent;
 use App\Models\CrossCuttingCommitment;
 use App\Models\Deliverable;
 use App\Models\DeliverableReferenceFile;
 use App\Models\DeliverableTemplate;
+use App\Models\Subcomponent;
 use App\Models\User;
 use App\Rules\HttpUrl;
 use Illuminate\Support\Str;
@@ -51,6 +53,16 @@ class DeliverableForm extends Component
     public ?int $academic_period_id = null;
 
     public ?int $activity_id = null;
+
+    /**
+     * Ajustes 15-dic, prompt 5: filtros puramente de interfaz para acotar
+     * qué actividad elegir en el paso 2 — nunca se guardan, activity_id
+     * sigue siendo el único campo real (mismo patrón que
+     * LeadershipForm::$component_id/$subcomponent_id).
+     */
+    public ?int $component_id = null;
+
+    public ?int $subcomponent_id = null;
 
     public ?int $cross_cutting_commitment_id = null;
 
@@ -135,6 +147,23 @@ class DeliverableForm extends Component
     public array $inheritedReferenceFileIds = [];
 
     /**
+     * Ajustes 15-dic, prompt 5: distingue "Nombre" autocompletado desde la
+     * actividad elegida (ver updatedActivityId()) de uno que el usuario ya
+     * tocó a mano — una vez en true, cambiar de actividad nunca vuelve a
+     * sobrescribirlo. Se reinicia a false al volver a "sin plantilla" (ver
+     * updatedTemplateId()) y se fuerza a true al editar un entregable ya
+     * guardado (ver mount()), para que su nombre real nunca se pierda.
+     *
+     * Decisión de precedencia plantilla-vs-actividad: elegir una plantilla
+     * fija el nombre a $template->name y SIEMPRE marca este flag en true
+     * (igual que si el usuario lo hubiera escrito a mano) — una plantilla
+     * es una elección deliberada de contenido, así que su nombre nunca
+     * debe perderse si después se cambia de actividad. "Sin plantilla" es
+     * la única acción que reactiva el autocompletado desde la actividad.
+     */
+    public bool $nameManuallyEdited = false;
+
+    /**
      * Prioridad 5: wizard de 6 pasos sobre el mismo componente/formulario
      * de siempre — el estado del borrador vive únicamente aquí, en las
      * propiedades públicas del componente, nunca en BD (ver diagnóstico:
@@ -156,8 +185,18 @@ class DeliverableForm extends Component
             $this->scope_type = $this->deliverable->isCrossCutting() ? 'cross_cutting' : 'activity';
             $this->academic_period_id = $this->deliverable->academic_period_id;
             $this->activity_id = $this->deliverable->activity_id;
+
+            if ($this->activity_id) {
+                $activity = Activity::find($this->activity_id);
+                $this->component_id = $activity?->component_id;
+                $this->subcomponent_id = $activity?->subcomponent_id;
+            }
+
             $this->cross_cutting_commitment_id = $this->deliverable->cross_cutting_commitment_id;
             $this->name = $this->deliverable->name;
+            // El nombre ya guardado nunca debe perderse por el
+            // autocompletado si, al editar, se cambia de actividad.
+            $this->nameManuallyEdited = true;
             $this->description = (string) $this->deliverable->description;
             $this->instructions = (string) $this->deliverable->instructions;
             $this->completion_criteria = (string) $this->deliverable->completion_criteria;
@@ -201,7 +240,11 @@ class DeliverableForm extends Component
     public function updatedTemplateId(): void
     {
         if (! $this->template_id) {
-            $this->name = '';
+            // Ajustes 15-dic, prompt 5: "sin plantilla" reactiva el
+            // autocompletado del nombre desde la actividad ya elegida (si
+            // hay una) — el que traía la plantilla ya no aplica.
+            $this->nameManuallyEdited = false;
+            $this->name = $this->activity_id ? (Activity::find($this->activity_id)?->name ?? '') : '';
             $this->description = '';
             $this->instructions = '';
             $this->completion_criteria = '';
@@ -226,6 +269,10 @@ class DeliverableForm extends Component
         }
 
         $this->name = $template->name;
+        // Ver docblock de $nameManuallyEdited: una plantilla fija el
+        // nombre de forma deliberada, así que un cambio de actividad
+        // después nunca debe sobrescribirlo.
+        $this->nameManuallyEdited = true;
         $this->description = (string) $template->description;
         $this->instructions = (string) $template->instructions;
         $this->completion_criteria = (string) $template->completion_criteria;
@@ -251,9 +298,36 @@ class DeliverableForm extends Component
     public function updatedScopeType(): void
     {
         $this->activity_id = null;
+        $this->component_id = null;
+        $this->subcomponent_id = null;
         $this->cross_cutting_commitment_id = null;
         $this->recipient_ids = [];
         $this->resetErrorBag('recipient_ids');
+    }
+
+    /**
+     * Ajustes 15-dic, prompt 5: cascada Componente > Subcomponente >
+     * Actividad — mismo patrón que LeadershipForm::updatedComponentId().
+     * Limpia también el nombre autocompletado (nunca uno ya editado a
+     * mano) porque la actividad que lo originó deja de estar elegida.
+     */
+    public function updatedComponentId(): void
+    {
+        $this->subcomponent_id = null;
+        $this->activity_id = null;
+
+        if (! $this->nameManuallyEdited) {
+            $this->name = '';
+        }
+    }
+
+    public function updatedSubcomponentId(): void
+    {
+        $this->activity_id = null;
+
+        if (! $this->nameManuallyEdited) {
+            $this->name = '';
+        }
     }
 
     /**
@@ -270,6 +344,25 @@ class DeliverableForm extends Component
         $this->recipient_ids = $this->pruneRecipientIdsToCandidates();
         $this->resetErrorBag('recipient_ids');
         $this->is_mandatory = $this->defaultIsMandatory();
+
+        // Ajustes 15-dic, prompt 5: autocompleta "Nombre" con el de la
+        // actividad elegida — nunca si el usuario ya lo editó a mano, o si
+        // una plantilla ya lo fijó (ver $nameManuallyEdited).
+        if (! $this->nameManuallyEdited) {
+            $this->name = $this->activity_id ? (Activity::find($this->activity_id)?->name ?? '') : '';
+        }
+    }
+
+    /**
+     * Cualquier edición real del campo (el usuario escribiendo) marca el
+     * nombre como "ya no autocompletable" — ver $nameManuallyEdited. Este
+     * hook nunca se dispara por las asignaciones internas de arriba (solo
+     * por el valor que de verdad llega en la petición desde el campo de
+     * texto), así que no hay riesgo de marcarlo por error al autocompletar.
+     */
+    public function updatedName(): void
+    {
+        $this->nameManuallyEdited = true;
     }
 
     /**
@@ -424,10 +517,15 @@ class DeliverableForm extends Component
                     Rule::exists('academic_periods', 'id')->whereIn('status', ['planning', 'active']),
                 ],
                 'scope_type' => ['required', 'in:activity,cross_cutting'],
-                'activity_id' => ['required_if:scope_type,activity', 'nullable', 'exists:activities,id'],
                 'cross_cutting_commitment_id' => ['required_if:scope_type,cross_cutting', 'nullable', 'exists:cross_cutting_commitments,id'],
             ],
             2 => [
+                // Ajustes 15-dic, prompt 5: la actividad se mueve del paso
+                // 1 (Vinculación) al inicio del paso 2 (Información) — el
+                // paso 1 solo se queda con los filtros de interfaz
+                // (component_id/subcomponent_id, nunca validados, ver
+                // mismo criterio que LeadershipForm).
+                'activity_id' => ['required_if:scope_type,activity', 'nullable', 'exists:activities,id'],
                 'name' => ['required', 'string', 'max:255'],
                 'description' => ['nullable', 'string', 'max:2000'],
                 'instructions' => ['nullable', 'string', 'max:5000'],
@@ -746,11 +844,28 @@ class DeliverableForm extends Component
                 ->orWhere('id', $this->academic_period_id)
                 ->orderByDesc('start_date')
                 ->get(),
-            'activities' => Activity::with(['component', 'subcomponent'])
-                ->where('is_active', true)
-                ->orWhere('id', $this->activity_id)
-                ->orderedByHierarchy()
+            // Ajustes 15-dic, prompt 5: cascada Componente > Subcomponente
+            // > Actividad en vez de la lista completa agrupada — mismo
+            // criterio que LeadershipForm (activa, salvo la ya elegida,
+            // en orden A-Z).
+            'components' => ActivityComponent::where('is_active', true)
+                ->orWhere('id', $this->component_id)
+                ->orderByAccentInsensitive('name')
                 ->get(),
+            'availableSubcomponents' => $this->component_id
+                ? Subcomponent::where('component_id', $this->component_id)
+                    ->where(fn ($query) => $query->where('is_active', true)->orWhere('id', $this->subcomponent_id))
+                    ->orderByAccentInsensitive('name')
+                    ->get()
+                : collect(),
+            'activities' => $this->component_id
+                ? Activity::with(['component', 'subcomponent'])
+                    ->where('component_id', $this->component_id)
+                    ->when($this->subcomponent_id, fn ($query) => $query->where('subcomponent_id', $this->subcomponent_id))
+                    ->where(fn ($query) => $query->where('is_active', true)->orWhere('id', $this->activity_id))
+                    ->orderedByHierarchy()
+                    ->get()
+                : collect(),
             'commitments' => CrossCuttingCommitment::where('is_active', true)
                 ->orWhere('id', $this->cross_cutting_commitment_id)
                 ->orderByAccentInsensitive('name')

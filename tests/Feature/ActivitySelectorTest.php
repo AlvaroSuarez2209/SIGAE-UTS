@@ -93,19 +93,26 @@ class ActivitySelectorTest extends TestCase
         $this->assertSame(['Solitaria'], $zonasOptions->pluck('label')->all());
     }
 
+    /**
+     * Ajustes 15-dic, prompt 5: DeliverableForm ahora usa la misma cascada
+     * Componente > Subcomponente > Actividad que LeadershipForm (ver
+     * DeliverableCascadeAndAutofillTest) — ya no ofrece la lista completa
+     * agrupada por todos los componentes sin elegir uno primero. Esta
+     * prueba verifica que, una vez elegido un componente, sus propias
+     * actividades siguen agrupadas y ordenadas jerárquicamente.
+     */
     public function test_deliverable_form_activity_select_is_grouped_and_ordered_by_hierarchy(): void
     {
         $admin = $this->userWithRole(RoleName::Administrator);
-        $this->hierarchyFixture();
+        $fixture = $this->hierarchyFixture();
 
-        $html = Livewire::actingAs($admin)->test(DeliverableForm::class)->html();
+        $html = Livewire::actingAs($admin)
+            ->test(DeliverableForm::class)
+            ->set('component_id', $fixture['componentA']->id)
+            ->html();
 
         $this->assertStringContainsString('<optgroup label="Ángel">', $html);
-        $this->assertStringContainsString('<optgroup label="Zonas de bienestar">', $html);
-        $this->assertTrue(
-            strpos($html, '<optgroup label="Ángel">') < strpos($html, '<optgroup label="Zonas de bienestar">'),
-            'El grupo "Ángel" debe aparecer antes que "Zonas de bienestar".'
-        );
+        $this->assertStringNotContainsString('<optgroup label="Zonas de bienestar">', $html);
         $this->assertStringContainsString('Álvaro / Primera', $html);
         $this->assertStringContainsString('Beta / Última', $html);
     }

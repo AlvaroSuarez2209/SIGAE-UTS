@@ -149,6 +149,23 @@ limitación: siempre puede elegir cualquier programa.
   (independiente de la distribución). Una plantilla permite reutilizar
   la misma configuración (tipos de evidencia, formatos, criterio de
   cumplimiento) en varios entregables sin volver a escribirla.
+  - **Elegir la actividad** (ajuste del 15 de diciembre): en el paso
+    "Vinculación" primero se filtra por componente y subcomponente —
+    igual que en Líderes — para acotar el listado antes de elegir la
+    actividad; esos dos filtros son solo de interfaz y no se guardan. La
+    actividad en sí se elige al inicio del paso "Información general",
+    ya no en "Vinculación". Mientras no se elige un componente, el
+    selector de actividad no ofrece ninguna opción.
+  - **Nombre autocompletado**: al elegir la actividad, el campo "Nombre"
+    se llena automáticamente con el nombre de esa actividad, pero sigue
+    siendo editable. Si se escribe el nombre a mano, cambiar de actividad
+    después ya no lo vuelve a sobrescribir. Cargar una plantilla sí
+    reemplaza el nombre (y lo deja fijo frente a nuevos cambios de
+    actividad) porque es una elección deliberada de contenido; volver a
+    "Sin plantilla" reactiva el autocompletado según la actividad elegida
+    en ese momento. Al editar un entregable ya guardado, su nombre nunca
+    se sobrescribe por este autocompletado, aunque se cambie de
+    actividad.
   - **Entrega del intersemestral**: una casilla (también disponible en
     la plantilla, como valor por defecto) marca un entregable como
     propio del periodo intersemestral — solo puede llegar a docentes de

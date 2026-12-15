@@ -172,12 +172,27 @@
 
                 @if ($scope_type === 'activity')
                     <div>
-                        <label for="activity_id" class="field-label">Actividad</label>
-                        <select id="activity_id" wire:model.live="activity_id" class="field-input" aria-invalid="{{ $errors->has('activity_id') ? 'true' : 'false' }}" aria-describedby="activity_id-error">
-                            <option value="">Selecciona una actividad</option>
-                            <x-activity-select-options :activities="$activities" />
+                        <label for="component_id" class="field-label">
+                            Componente <span class="font-normal text-text-secondary">(opcional — solo sirve para filtrar las actividades)</span>
+                        </label>
+                        <select id="component_id" wire:model.live="component_id" class="field-input">
+                            <option value="">Selecciona...</option>
+                            @foreach ($components as $component)
+                                <option value="{{ $component->id }}">{{ $component->name }}</option>
+                            @endforeach
                         </select>
-                        <x-field-error field="activity_id" />
+                    </div>
+
+                    <div>
+                        <label for="subcomponent_id" class="field-label">
+                            Subcomponente <span class="font-normal text-text-secondary">(opcional — solo sirve para filtrar las actividades)</span>
+                        </label>
+                        <select id="subcomponent_id" wire:model.live="subcomponent_id" class="field-input" @unless ($component_id) disabled @endunless>
+                            <option value="">Todos</option>
+                            @foreach ($availableSubcomponents as $subcomponent)
+                                <option value="{{ $subcomponent->id }}">{{ $subcomponent->name }}</option>
+                            @endforeach
+                        </select>
                     </div>
                 @else
                     <div>
@@ -196,6 +211,17 @@
             {{-- Paso 2: Información general --}}
             <div class="space-y-4" @unless ($step === 2) style="display:none" @endunless>
                 <h2 class="form-section-title">Información general</h2>
+
+                @if ($scope_type === 'activity')
+                    <div>
+                        <label for="activity_id" class="field-label">Actividad</label>
+                        <select id="activity_id" wire:model.live="activity_id" class="field-input" aria-invalid="{{ $errors->has('activity_id') ? 'true' : 'false' }}" aria-describedby="activity_id-error">
+                            <option value="">Selecciona una actividad</option>
+                            <x-activity-select-options :activities="$activities" />
+                        </select>
+                        <x-field-error field="activity_id" />
+                    </div>
+                @endif
 
                 <div>
                     <label for="name" class="field-label">Nombre</label>
@@ -511,11 +537,9 @@
                         <div>
                             <h3 class="font-semibold text-text-primary">Vinculación</h3>
                             <p class="text-sm text-text-secondary">Periodo: {{ $periods->firstWhere('id', $academic_period_id)?->name ?? '—' }}</p>
-                            @if ($scope_type === 'activity')
-                                <p class="text-sm text-text-secondary">Actividad: {{ $activities->firstWhere('id', $activity_id)?->name ?? '—' }}</p>
-                            @else
+                            @unless ($scope_type === 'activity')
                                 <p class="text-sm text-text-secondary">Compromiso transversal: {{ $commitments->firstWhere('id', $cross_cutting_commitment_id)?->name ?? '—' }}</p>
-                            @endif
+                            @endunless
                         </div>
                         <button type="button" wire:click="goToStep(1)" class="btn-text shrink-0 text-text-secondary">Editar</button>
                     </div>
@@ -523,6 +547,9 @@
                     <div class="flex items-start justify-between gap-4 border-t border-border-subtle pt-4">
                         <div>
                             <h3 class="font-semibold text-text-primary">Información general</h3>
+                            @if ($scope_type === 'activity')
+                                <p class="text-sm text-text-secondary">Actividad: {{ $activities->firstWhere('id', $activity_id)?->name ?? '—' }}</p>
+                            @endif
                             <p class="text-sm text-text-secondary">Nombre: {{ $name ?: '—' }}</p>
                             @if ($description)<p class="text-sm text-text-secondary">Descripción: {{ $description }}</p>@endif
                             <p class="text-sm text-text-secondary">
