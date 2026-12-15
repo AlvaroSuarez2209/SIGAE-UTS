@@ -108,7 +108,7 @@
                                 pending-model="pendingName"
                                 label="Nombre"
                                 placeholder="Escribe un nombre y pulsa Enter o coma..."
-                                help="Separa los nombres con coma o Enter. También puedes pegar una lista copiada de Excel o Word (se divide por comas y saltos de línea). Los nombres que contengan una coma no se admiten en este modo."
+                                help="Separa los nombres con coma o Enter. También puedes pegar una lista."
                                 field="names"
                             />
 
