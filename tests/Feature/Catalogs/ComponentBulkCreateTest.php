@@ -297,7 +297,7 @@ class ComponentBulkCreateTest extends TestCase
             ->html();
 
         $this->assertStringContainsString('wire:model', $html);
-        $this->assertStringContainsString('Separa los nombres con coma o Enter.', $html);
+        $this->assertStringContainsString('Escribe un nombre y pulsa Enter o coma...', $html);
         $this->assertStringNotContainsString('wire:model="name"', $html);
     }
 
@@ -311,6 +311,6 @@ class ComponentBulkCreateTest extends TestCase
             ->html();
 
         $this->assertStringContainsString('wire:model="name"', $html);
-        $this->assertStringNotContainsString('Separa los nombres con coma o Enter.', $html);
+        $this->assertStringNotContainsString('Escribe un nombre y pulsa Enter o coma...', $html);
     }
 }
