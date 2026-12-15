@@ -10,6 +10,7 @@ use App\Models\DeliverableReferenceFile;
 use App\Models\DeliverableTemplate;
 use App\Rules\CaseAccentInsensitiveUnique;
 use App\Rules\HttpUrl;
+use Illuminate\Support\Facades\Gate;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Url;
 use Livewire\Component;
@@ -82,6 +83,8 @@ class TemplateForm extends Component
     {
         $this->template = $deliverableTemplate?->exists ? $deliverableTemplate : null;
 
+        Gate::authorize($this->template ? 'update' : 'create', $this->template ?? DeliverableTemplate::class);
+
         if ($this->template) {
             $this->name = $this->template->name;
             $this->description = (string) $this->template->description;
@@ -146,6 +149,11 @@ class TemplateForm extends Component
         if ($this->template) {
             $this->template->update($data);
         } else {
+            // Ajuste de permisos (líder en Entregables/Plantillas): se fija
+            // solo al crear, nunca al editar — la autoría no cambia de
+            // dueño por el simple hecho de que otra persona con permiso
+            // (administrador/coordinación) la edite después.
+            $data['created_by'] = auth()->id();
             $this->template = DeliverableTemplate::create($data);
         }
 

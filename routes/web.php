@@ -173,7 +173,15 @@ Route::middleware(['auth', 'active'])->group(function () {
             Route::get('/create', LeadershipForm::class)->name('create');
             Route::get('/{leadership}/edit', LeadershipForm::class)->name('edit');
         });
+    });
 
+    // Ajuste de permisos (líder en Entregables/Plantillas): a diferencia del
+    // resto de Gestión académica (grupo de arriba, solo
+    // administrator/coordination), estas 2 rutas también las usa el líder
+    // dentro de su ámbito vigente — el ámbito en sí lo exige
+    // DeliverablePolicy/DeliverableTemplatePolicy (Gate::authorize en cada
+    // componente), nunca el middleware de rol por sí solo.
+    Route::middleware('role:administrator,coordination,leader')->group(function () {
         Route::prefix('deliverable-templates')->name('deliverable-templates.')->group(function () {
             Route::get('/', TemplateIndex::class)->name('index');
             Route::get('/create', TemplateForm::class)->name('create');

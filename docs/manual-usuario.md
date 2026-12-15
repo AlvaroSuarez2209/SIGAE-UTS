@@ -282,6 +282,34 @@ completo, para un periodo dado).
   aprobados sobre el total.
 - Un líder **nunca puede revisar su propia evidencia**, aunque también
   tenga rol de docente sobre esa misma actividad.
+- **Entregables** y **Plantillas de entregables** (menú "Gestión
+  académica" → "Entregables"/"Plantillas de entregables"): puede
+  **crear y editar** entregables y plantillas, sin depender de
+  Coordinación/Administrador, dentro de su propio ámbito — nunca ve ni
+  puede tocar el resto de Gestión académica (Periodos, Distribución,
+  Líderes, Catálogos, Topes de horas, Auditoría, Informes).
+  - **Ámbito**: solo el periodo y la actividad cubiertos por alguno de
+    sus liderazgos vigentes (si el liderazgo trae una actividad
+    puntual, solo esa; si cubre todo el programa, cualquier actividad
+    con asignación docente real en ese programa+periodo). Esto se
+    revalida en cada acción (nunca se guarda en caché): si pierde el
+    liderazgo vigente, pierde el acceso de inmediato, incluso sobre lo
+    que ya había creado.
+  - **No puede** crear ni editar entregables de **compromiso
+    transversal** (sin actividad) — esos quedan exclusivos de
+    Coordinación/Administrador, igual que elegir destinatarios
+    "Todos" fuera de su ámbito o seleccionar uno ajeno a él (se
+    rechaza al guardar, aunque la petición venga manipulada).
+  - **Plantillas**: puede **ver todas** (son contenido genérico, no
+    ligado a programa ni actividad), pero solo **editar las que él
+    mismo creó**. Una plantilla ya existente antes de este cambio
+    queda exclusiva de Coordinación/Administrador.
+  - **Eliminar** sigue siendo exclusivo de Administrador — el líder
+    nunca ve ese botón, ni en entregables (que no lo tienen para
+    ningún rol) ni en plantillas.
+  - Sin ningún liderazgo vigente, ambas pantallas muestran un aviso
+    ("No tienes un liderazgo vigente; contacta al administrador") y no
+    permiten crear nada.
 
 ## Docente
 

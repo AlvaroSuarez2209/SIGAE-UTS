@@ -3,9 +3,11 @@
 namespace App\Livewire\Deliverables;
 
 use App\Enums\DeliverableStatus;
+use App\Enums\RoleName;
 use App\Livewire\Concerns\HasStandardPagination;
 use App\Models\AcademicPeriod;
 use App\Models\Deliverable;
+use App\Services\LeadershipScope;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
 use Livewire\Attributes\Url;
@@ -40,8 +42,26 @@ class DeliverableIndex extends Component
         $this->resetPage();
     }
 
+    /**
+     * Ajuste de permisos (líder en Entregables/Plantillas): un líder sin
+     * rol de administrador/coordinación solo ve su propio ámbito — nunca
+     * se cachea entre peticiones (se recalcula en cada render()), para que
+     * perder el liderazgo vigente quite el acceso de inmediato. Un usuario
+     * con Coordinación/Administrador (incluso si también es Líder) nunca
+     * se restringe, igual que hoy.
+     */
+    private function isLeaderOnly(): bool
+    {
+        $user = auth()->user();
+
+        return $user->hasRole(RoleName::Leader) && ! $user->hasAnyRole([RoleName::Administrator, RoleName::Coordination]);
+    }
+
     public function render()
     {
+        $isLeaderOnly = $this->isLeaderOnly();
+        $user = auth()->user();
+
         // Los borradores van primero (son los que de verdad necesitan
         // atención — decidir si se publican o se descartan); los
         // publicados van después. Dentro de cada grupo, más reciente
@@ -59,6 +79,7 @@ class DeliverableIndex extends Component
         $deliverables = Deliverable::query()
             ->with(['academicPeriod', 'activity.component', 'crossCuttingCommitment', 'recipients'])
             ->when($this->periodFilter, fn ($query) => $query->where('academic_period_id', $this->periodFilter))
+            ->when($isLeaderOnly, fn ($query) => $query->ledBy($user))
             ->orderByRaw('CASE WHEN status = ? THEN 0 ELSE 1 END', [DeliverableStatus::Draft->value])
             ->orderByDesc('created_at')
             ->orderByDesc('id')
@@ -66,7 +87,11 @@ class DeliverableIndex extends Component
 
         return view('livewire.deliverables.deliverable-index', [
             'deliverables' => $deliverables,
-            'periods' => AcademicPeriod::orderByDesc('start_date')->get(),
+            'periods' => AcademicPeriod::query()
+                ->when($isLeaderOnly, fn ($query) => $query->whereIn('id', LeadershipScope::ledPeriodIds($user)))
+                ->orderByDesc('start_date')
+                ->get(),
+            'noVigenteLeadership' => $isLeaderOnly && ! LeadershipScope::hasAnyVigenteLeadership($user),
         ]);
     }
 }

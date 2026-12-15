@@ -94,15 +94,21 @@
                     $isAdmin ? ['route' => 'admin.settings.institution', 'label' => 'Identidad institucional', 'icon' => 'pencil'] : null,
                 ])->filter(),
             ] : null,
-            $isCoordination ? [
+            // Ajuste de permisos (líder en Entregables/Plantillas): el líder
+            // sin rol de Coordinación/Administrador solo ve estos 2 enlaces
+            // de "Gestión académica" (nunca Periodos/Distribución/Líderes) —
+            // la numeración se recalcula más abajo ($visibleStepRanks) para
+            // que le queden consecutivos desde 1, no 10/11 como ve
+            // Coordinación/Administrador.
+            ($isCoordination || $isLeader) ? [
                 'title' => 'Gestión académica',
                 'links' => collect([
-                    ['route' => 'periods.index', 'label' => 'Periodos', 'icon' => 'clock'],
-                    ['route' => 'distribution.index', 'label' => 'Distribución', 'icon' => 'link'],
-                    ['route' => 'leaderships.index', 'label' => 'Líderes', 'icon' => 'shield-check'],
-                    ['route' => 'deliverable-templates.index', 'label' => 'Plantillas de entregables', 'icon' => 'document'],
-                    ['route' => 'deliverables.index', 'label' => 'Entregables', 'icon' => 'paperclip'],
-                ]),
+                    $isCoordination ? ['route' => 'periods.index', 'label' => 'Periodos', 'icon' => 'clock'] : null,
+                    $isCoordination ? ['route' => 'distribution.index', 'label' => 'Distribución', 'icon' => 'link'] : null,
+                    $isCoordination ? ['route' => 'leaderships.index', 'label' => 'Líderes', 'icon' => 'shield-check'] : null,
+                    ($isCoordination || $isLeader) ? ['route' => 'deliverable-templates.index', 'label' => 'Plantillas de entregables', 'icon' => 'document'] : null,
+                    ($isCoordination || $isLeader) ? ['route' => 'deliverables.index', 'label' => 'Entregables', 'icon' => 'paperclip'] : null,
+                ])->filter(),
             ] : null,
             $canSeeReports ? [
                 'title' => 'Informes',
@@ -114,6 +120,20 @@
                 ]),
             ] : null,
         ])->filter();
+
+        // Los badges "Paso N" deben leerse consecutivos desde 1 sobre lo que
+        // el usuario ACTUAL en verdad ve (ver ajuste de permisos del líder:
+        // antes de esto, un líder viendo solo 2 de los 11 enlaces numerados
+        // habría visto "10" y "11" tal cual, en vez de "1" y "2"). Para
+        // Coordinación/Administrador (ven los 11), esto reproduce
+        // exactamente los mismos números que SetupSteps::order() ya daba,
+        // porque ya están en orden ascendente sin huecos.
+        $routeOrders = $navGroups
+            ->flatMap(fn ($group) => $group['links'])
+            ->mapWithKeys(fn ($link) => [$link['route'] => \App\Services\SetupSteps::order($link['route'])])
+            ->filter();
+
+        $visibleStepRanks = $routeOrders->sort()->keys()->flip()->map(fn ($i) => $i + 1);
     @endphp
 
     @auth
@@ -145,7 +165,7 @@
                             @foreach ($group['links'] as $link)
                                 @php
                                     $active = request()->routeIs($link['route'].'*');
-                                    $setupOrder = \App\Services\SetupSteps::order($link['route']);
+                                    $setupOrder = $visibleStepRanks->get($link['route']);
                                 @endphp
                                 <a
                                     href="{{ route($link['route']) }}"
@@ -209,7 +229,7 @@
                                 @foreach ($group['links'] as $link)
                                     @php
                                         $active = request()->routeIs($link['route'].'*');
-                                        $setupOrder = \App\Services\SetupSteps::order($link['route']);
+                                        $setupOrder = $visibleStepRanks->get($link['route']);
                                     @endphp
                                     <a
                                         href="{{ route($link['route']) }}"

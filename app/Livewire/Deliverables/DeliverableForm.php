@@ -17,6 +17,8 @@ use App\Models\DeliverableTemplate;
 use App\Models\Subcomponent;
 use App\Models\User;
 use App\Rules\HttpUrl;
+use App\Services\LeadershipScope;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -180,6 +182,8 @@ class DeliverableForm extends Component
     public function mount(?Deliverable $deliverable = null): void
     {
         $this->deliverable = $deliverable?->exists ? $deliverable : null;
+
+        Gate::authorize($this->deliverable ? 'update' : 'create', $this->deliverable ?? Deliverable::class);
 
         if ($this->deliverable) {
             $this->scope_type = $this->deliverable->isCrossCutting() ? 'cross_cutting' : 'activity';
@@ -435,6 +439,25 @@ class DeliverableForm extends Component
     }
 
     /**
+     * Ajuste de permisos (líder en Entregables/Plantillas), punto "rechaza
+     * en servidor cualquier destinatario fuera del ámbito": cierra un hueco
+     * general (no exclusivo del líder) — en modo "subset", $recipient_ids
+     * nunca se había comprobado contra candidateTeachers() al guardar, así
+     * que una petición manipulada podía fijar destinatarios ajenos a este
+     * ámbito (actividad + periodo). candidateTeachers() ya está acotado al
+     * ámbito elegido, así que esta intersección basta para rechazar
+     * cualquier id ajeno, sin necesidad de lógica aparte para el líder.
+     */
+    private function resolveRecipientIds(): array
+    {
+        $candidateIds = $this->candidateTeachers()->pluck('id')->all();
+
+        return $this->recipient_mode === 'all'
+            ? $candidateIds
+            : array_values(array_intersect($this->recipient_ids, $candidateIds));
+    }
+
+    /**
      * El aviso rojo de "no se puede publicar sin destinatarios" (punto 1
      * de la revisión de la directora) solo debe aparecer tras un intento
      * de publicar fallido — si el usuario cambia de modo antes de
@@ -472,6 +495,18 @@ class DeliverableForm extends Component
     public function removeReferenceFile(DeliverableReferenceFile $referenceFile): void
     {
         $this->deliverable->removeReferenceFile($referenceFile, auth()->user());
+    }
+
+    /**
+     * Ajuste de permisos (líder en Entregables/Plantillas): mismo criterio
+     * que DeliverableIndex::isLeaderOnly() — Coordinación/Administrador
+     * nunca se restringen, incluso si también tienen el rol Líder.
+     */
+    private function isLeaderOnly(): bool
+    {
+        $user = auth()->user();
+
+        return $user->hasRole(RoleName::Leader) && ! $user->hasAnyRole([RoleName::Administrator, RoleName::Coordination]);
     }
 
     private function candidateTeachers()
@@ -648,7 +683,7 @@ class DeliverableForm extends Component
     private function validatedCoreData(): array
     {
         try {
-            return $this->validate(
+            $data = $this->validate(
                 array_merge(
                     $this->rulesForStep(1),
                     $this->rulesForStep(2),
@@ -662,6 +697,28 @@ class DeliverableForm extends Component
 
             throw $e;
         }
+
+        $this->authorizeScope($data);
+
+        return $data;
+    }
+
+    /**
+     * Ajuste de permisos (líder en Entregables/Plantillas): rechazo en
+     * servidor de un periodo/actividad fuera del ámbito del líder — cubre
+     * tanto una petición manipulada (que nunca pasó por los selectores ya
+     * filtrados de render()) como un cambio de ámbito al editar un
+     * entregable que empezó dentro del ámbito. Administrador/Coordinación
+     * nunca se restringen (ver DeliverablePolicy::createWithinScope()).
+     */
+    private function authorizeScope(array $data): void
+    {
+        Gate::authorize('createWithinScope', [
+            Deliverable::class,
+            (int) $data['academic_period_id'],
+            $data['scope_type'],
+            $data['scope_type'] === 'activity' ? (int) $data['activity_id'] : null,
+        ]);
     }
 
     private function normalizeData(array $data): array
@@ -729,9 +786,7 @@ class DeliverableForm extends Component
         // — eso sigue siendo exclusivo de la publicación real, para que
         // ningún docente vea ni pueda actuar sobre nada mientras el
         // entregable siga en Borrador.
-        $recipientIds = $this->recipient_mode === 'all'
-            ? $this->candidateTeachers()->pluck('id')->all()
-            : $this->recipient_ids;
+        $recipientIds = $this->resolveRecipientIds();
 
         $this->deliverable->recipients()->sync($recipientIds);
 
@@ -776,9 +831,7 @@ class DeliverableForm extends Component
             $this->deliverable = Deliverable::create($data);
         }
 
-        $recipientIds = $this->recipient_mode === 'all'
-            ? $this->candidateTeachers()->pluck('id')->all()
-            : $this->recipient_ids;
+        $recipientIds = $this->resolveRecipientIds();
 
         $this->deliverable->recipients()->sync($recipientIds);
         $this->deliverable->ensureEvidencesForRecipients($recipientIds);
@@ -839,9 +892,27 @@ class DeliverableForm extends Component
 
     public function render()
     {
+        $isLeaderOnly = $this->isLeaderOnly();
+
+        // Ajuste de permisos (líder en Entregables/Plantillas): Activity no
+        // tiene program_unit_id propio (Programas y el catálogo de
+        // Componente/Subcomponente/Actividad son independientes) — el
+        // ámbito del líder solo existe, en la práctica, como "actividades
+        // que lidero en ESTE periodo" (ver LeadershipScope::ledActivityIdsInPeriod()),
+        // así que sin periodo elegido no hay nada que ofrecer todavía.
+        $ledActivities = $isLeaderOnly && $this->academic_period_id
+            ? Activity::whereIn('id', LeadershipScope::ledActivityIdsInPeriod(auth()->user(), $this->academic_period_id))
+                ->get(['id', 'component_id', 'subcomponent_id'])
+            : null;
+        $ledComponentIds = $ledActivities?->pluck('component_id')->unique()->values() ?? collect();
+        $ledSubcomponentIds = $ledActivities?->pluck('subcomponent_id')->filter()->unique()->values() ?? collect();
+        $ledActivityIds = $ledActivities?->pluck('id') ?? collect();
+
         return view('livewire.deliverables.deliverable-form', [
+            'isLeaderOnly' => $isLeaderOnly,
             'periods' => AcademicPeriod::whereIn('status', ['planning', 'active'])
                 ->orWhere('id', $this->academic_period_id)
+                ->when($isLeaderOnly, fn ($query) => $query->whereIn('id', LeadershipScope::ledPeriodIds(auth()->user())))
                 ->orderByDesc('start_date')
                 ->get(),
             // Ajustes 15-dic, prompt 5: cascada Componente > Subcomponente
@@ -850,11 +921,13 @@ class DeliverableForm extends Component
             // en orden A-Z).
             'components' => ActivityComponent::where('is_active', true)
                 ->orWhere('id', $this->component_id)
+                ->when($isLeaderOnly, fn ($query) => $query->whereIn('id', $ledComponentIds))
                 ->orderByAccentInsensitive('name')
                 ->get(),
             'availableSubcomponents' => $this->component_id
                 ? Subcomponent::where('component_id', $this->component_id)
                     ->where(fn ($query) => $query->where('is_active', true)->orWhere('id', $this->subcomponent_id))
+                    ->when($isLeaderOnly, fn ($query) => $query->whereIn('id', $ledSubcomponentIds))
                     ->orderByAccentInsensitive('name')
                     ->get()
                 : collect(),
@@ -863,13 +936,21 @@ class DeliverableForm extends Component
                     ->where('component_id', $this->component_id)
                     ->when($this->subcomponent_id, fn ($query) => $query->where('subcomponent_id', $this->subcomponent_id))
                     ->where(fn ($query) => $query->where('is_active', true)->orWhere('id', $this->activity_id))
+                    ->when($isLeaderOnly, fn ($query) => $query->whereIn('id', $ledActivityIds))
                     ->orderedByHierarchy()
                     ->get()
                 : collect(),
-            'commitments' => CrossCuttingCommitment::where('is_active', true)
-                ->orWhere('id', $this->cross_cutting_commitment_id)
-                ->orderByAccentInsensitive('name')
-                ->get(),
+            // El líder nunca gestiona compromisos transversales (ver
+            // DeliverablePolicy): no hay forma clara de acotarlos a su
+            // ámbito, así que quedan exclusivos de administrador/coordinación
+            // (la opción "Compromiso transversal" tampoco se muestra en la
+            // vista para el líder — ver $isLeaderOnly).
+            'commitments' => $isLeaderOnly
+                ? collect()
+                : CrossCuttingCommitment::where('is_active', true)
+                    ->orWhere('id', $this->cross_cutting_commitment_id)
+                    ->orderByAccentInsensitive('name')
+                    ->get(),
             'templates' => DeliverableTemplate::where('is_active', true)
                 ->orWhere('id', $this->template_id)
                 ->orderByAccentInsensitive('name')

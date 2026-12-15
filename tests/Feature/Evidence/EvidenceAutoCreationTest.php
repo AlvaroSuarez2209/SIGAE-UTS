@@ -86,6 +86,20 @@ class EvidenceAutoCreationTest extends TestCase
         $teacherA = $this->userWithRole(RoleName::Teacher);
         $teacherB = $this->userWithRole(RoleName::Teacher);
 
+        // Ajuste de permisos (líder en Entregables/Plantillas): el modo
+        // "subset" ahora cruza recipient_ids contra candidateTeachers() al
+        // guardar (cierra un hueco general, no exclusivo del líder — ver
+        // DeliverableForm::resolveRecipientIds()), así que ambos docentes
+        // necesitan una TeacherAssignment real en esta actividad+periodo
+        // para poder ser elegidos como destinatarios "subset".
+        foreach ([$teacherA, $teacherB] as $teacher) {
+            TeacherAssignment::factory()->create([
+                'user_id' => $teacher->id,
+                'academic_period_id' => $period->id,
+                'activity_id' => $activity->id,
+            ]);
+        }
+
         Livewire::actingAs($admin)->test(DeliverableForm::class)
             ->set([
                 'academic_period_id' => $period->id,

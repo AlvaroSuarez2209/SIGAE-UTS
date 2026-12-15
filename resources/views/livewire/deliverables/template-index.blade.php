@@ -1,9 +1,11 @@
 <div>
     <div class="mb-6 flex items-center justify-between">
         <h1 class="page-title">Plantillas de entregables</h1>
-        <a href="{{ route('deliverable-templates.create', ['search' => $search, 'statusFilter' => $statusFilter]) }}" class="btn-primary">
-            Nueva plantilla
-        </a>
+        @can('create', \App\Models\DeliverableTemplate::class)
+            <a href="{{ route('deliverable-templates.create', ['search' => $search, 'statusFilter' => $statusFilter]) }}" class="btn-primary">
+                Nueva plantilla
+            </a>
+        @endcan
     </div>
 
     <x-setup-step-notice route="deliverable-templates.index" />
@@ -49,24 +51,26 @@
                         </td>
                         <td class="table-cell text-right">
                             <x-table-actions>
-                                <x-icon-button icon="pencil" label="Editar" :href="route('deliverable-templates.edit', [$template, 'search' => $search, 'statusFilter' => $statusFilter])" />
-                                <x-table-toggle-slot>
-                                    @if ($template->is_active)
-                                        <x-icon-button
-                                            icon="power"
-                                            label="Desactivar"
-                                            @click="$dispatch('confirm-modal', {
-                                                title: 'Desactivar plantilla',
-                                                body: '¿Desactivar la plantilla <strong>{{ e($template->name) }}</strong>? Ya no estará disponible para crear nuevos entregables a partir de ella, pero los entregables ya creados no se ven afectados.',
-                                                confirmLabel: 'Desactivar',
-                                                variant: 'warning',
-                                                action: () => $wire.toggleActive({{ $template->id }}),
-                                            })"
-                                        />
-                                    @else
-                                        <x-icon-button icon="power" label="Activar" wire:click="toggleActive({{ $template->id }})" />
-                                    @endif
-                                </x-table-toggle-slot>
+                                @can('update', $template)
+                                    <x-icon-button icon="pencil" label="Editar" :href="route('deliverable-templates.edit', [$template, 'search' => $search, 'statusFilter' => $statusFilter])" />
+                                    <x-table-toggle-slot>
+                                        @if ($template->is_active)
+                                            <x-icon-button
+                                                icon="power"
+                                                label="Desactivar"
+                                                @click="$dispatch('confirm-modal', {
+                                                    title: 'Desactivar plantilla',
+                                                    body: '¿Desactivar la plantilla <strong>{{ e($template->name) }}</strong>? Ya no estará disponible para crear nuevos entregables a partir de ella, pero los entregables ya creados no se ven afectados.',
+                                                    confirmLabel: 'Desactivar',
+                                                    variant: 'warning',
+                                                    action: () => $wire.toggleActive({{ $template->id }}),
+                                                })"
+                                            />
+                                        @else
+                                            <x-icon-button icon="power" label="Activar" wire:click="toggleActive({{ $template->id }})" />
+                                        @endif
+                                    </x-table-toggle-slot>
+                                @endcan
                                 @can('delete', $template)
                                     <x-delete-button wire:click="openDeleteConfirmation({{ $template->id }})">Eliminar</x-delete-button>
                                 @endcan

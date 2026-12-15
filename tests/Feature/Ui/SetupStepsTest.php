@@ -84,13 +84,25 @@ class SetupStepsTest extends TestCase
         $this->assertStringNotContainsString('aria-label="Paso', $html);
     }
 
-    public function test_leader_never_sees_a_setup_order_badge(): void
+    /**
+     * Ajuste de permisos (líder en Entregables/Plantillas): el líder ahora
+     * ve 2 de las 11 pantallas numeradas (Plantillas de entregables y
+     * Entregables) — la numeración se recalcula para que, viéndolas solas,
+     * le queden consecutivas desde 1 (nunca "10" y "11", que es lo que
+     * verían Coordinación/Administrador para esas mismas 2 pantallas).
+     */
+    public function test_leader_sees_only_the_deliverables_badges_renumbered_from_one(): void
     {
         $leader = $this->userWithRole(RoleName::Leader);
 
         $html = $this->actingAs($leader)->get('/dashboard')->getContent();
 
-        $this->assertStringNotContainsString('aria-label="Paso', $html);
+        $this->assertSame([1, 2], $this->extractBadgeSequence($html));
+
+        $templatesPos = strpos($html, 'Plantillas de entregables');
+        $deliverablesPos = strpos($html, 'Entregables', $templatesPos + 1);
+        $this->assertNotFalse($templatesPos);
+        $this->assertNotFalse($deliverablesPos);
     }
 
     public function test_the_notice_appears_when_the_prerequisite_is_missing_and_disappears_once_it_exists(): void

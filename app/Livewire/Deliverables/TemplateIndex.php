@@ -29,6 +29,8 @@ class TemplateIndex extends Component
 
     public function toggleActive(DeliverableTemplate $template): void
     {
+        Gate::authorize('update', $template);
+
         $this->deactivationError = '';
 
         if ($template->is_active && $this->blocksDeactivation($template)) {

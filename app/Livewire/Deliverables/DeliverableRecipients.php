@@ -3,19 +3,22 @@
 namespace App\Livewire\Deliverables;
 
 use App\Models\Deliverable;
+use Illuminate\Support\Facades\Gate;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Url;
 use Livewire\Component;
 
 /**
- * Punto de entrada para Administración/Coordinación desde "Entregables"
- * hacia la evidencia de cada destinatario — entre otras cosas, hacia la
- * acción "Marcar como exento" (ver EvidencePolicy::markExempt), que de
- * otro modo no tendría ninguna pantalla desde la que llegar para
+ * Punto de entrada para Administración/Coordinación/Líder desde
+ * "Entregables" hacia la evidencia de cada destinatario — entre otras
+ * cosas, hacia la acción "Marcar como exento" (ver EvidencePolicy::markExempt),
+ * que de otro modo no tendría ninguna pantalla desde la que llegar para
  * evidencias que nunca pasan por la bandeja de revisión (pendiente,
- * borrador, vencida). El acceso ya lo restringe el middleware
- * `role:administrator,coordination` de la ruta (mismo grupo que
- * `deliverables.index`), no hace falta repetirlo aquí.
+ * borrador, vencida). Ajuste de permisos (líder en Entregables/Plantillas):
+ * desde que la ruta también admite `role:...,leader`, el middleware de rol
+ * ya NO basta por sí solo para acotar el acceso al ámbito del líder — de
+ * ahí el Gate::authorize('view', ...) explícito en mount() (ver
+ * DeliverablePolicy::view()).
  */
 #[Layout('layouts.app')]
 class DeliverableRecipients extends Component
@@ -33,6 +36,8 @@ class DeliverableRecipients extends Component
 
     public function mount(Deliverable $deliverable): void
     {
+        Gate::authorize('view', $deliverable);
+
         $this->deliverable = $deliverable;
     }
 

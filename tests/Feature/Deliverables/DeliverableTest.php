@@ -73,11 +73,19 @@ class DeliverableTest extends TestCase
         $this->actingAs($teacher)->get('/deliverables')->assertForbidden();
     }
 
-    public function test_leader_cannot_manage_deliverable_templates(): void
+    /**
+     * Ajuste de permisos (líder en Entregables/Plantillas): el líder ya
+     * puede ENTRAR a la pantalla (ve todas las plantillas, aunque no sean
+     * suyas), pero sin un liderazgo vigente no puede crear ninguna — ver
+     * DeliverableTemplatePolicy::create() y LeaderDeliverableScopeTest para
+     * la cobertura completa del ámbito del líder.
+     */
+    public function test_leader_without_vigente_leadership_can_view_templates_but_not_create(): void
     {
         $leader = $this->userWithRole(RoleName::Leader);
 
-        $this->actingAs($leader)->get('/deliverable-templates')->assertForbidden();
+        $this->actingAs($leader)->get('/deliverable-templates')->assertOk();
+        $this->actingAs($leader)->get('/deliverable-templates/create')->assertForbidden();
     }
 
     public function test_can_create_a_deliverable_scoped_to_an_activity(): void

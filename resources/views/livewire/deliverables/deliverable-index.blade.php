@@ -1,9 +1,11 @@
 <div>
     <div class="mb-6 flex items-center justify-between">
         <h1 class="page-title">Entregables</h1>
-        <a href="{{ route('deliverables.create', ['periodFilter' => $periodFilter ?? '']) }}" class="btn-primary">
-            Nuevo entregable
-        </a>
+        @can('create', \App\Models\Deliverable::class)
+            <a href="{{ route('deliverables.create', ['periodFilter' => $periodFilter ?? '']) }}" class="btn-primary">
+                Nuevo entregable
+            </a>
+        @endcan
     </div>
 
     <x-setup-step-notice route="deliverables.index" />
@@ -63,13 +65,19 @@
                             </a>
                         </td>
                         <td class="table-cell text-right">
-                            <x-icon-button icon="pencil" label="Editar" :href="route('deliverables.edit', [$deliverable, 'periodFilter' => $periodFilter ?? ''])" />
+                            @can('update', $deliverable)
+                                <x-icon-button icon="pencil" label="Editar" :href="route('deliverables.edit', [$deliverable, 'periodFilter' => $periodFilter ?? ''])" />
+                            @endcan
                         </td>
                     </tr>
                 @empty
                     <tr>
                         <td colspan="7">
-                            <x-empty-state icon="document" title="No hay entregables registrados" description='Usa el botón "Nuevo entregable" para crear el primero.' />
+                            @if ($noVigenteLeadership)
+                                <x-empty-state icon="shield-check" title="No tienes un liderazgo vigente" description="Contacta al administrador para que te asigne un liderazgo vigente sobre un programa o actividad." />
+                            @else
+                                <x-empty-state icon="document" title="No hay entregables registrados" description='Usa el botón "Nuevo entregable" para crear el primero.' />
+                            @endif
                         </td>
                     </tr>
                 @endforelse

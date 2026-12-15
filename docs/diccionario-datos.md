@@ -330,6 +330,7 @@ sirve para prellenar entregables concretos).
 | `max_file_size_mb` | unsigned int | no | `10` | |
 | `weight_percentage` | unsigned tinyint | sí | `null` | 1–100 |
 | `is_active` | boolean | no | `true` | |
+| `created_by` | bigint | sí | `null` | **Agregada 2026-12-15 (ajuste de permisos: líder en Entregables/Plantillas).** FK a `users`, `nullOnDelete`. Sin backfill: toda plantilla creada antes de esta columna quedó en `null` — edición exclusiva de Administrador/Coordinación (ver `DeliverableTemplatePolicy::update()`). Se fija solo al crear (nunca al editar); una plantilla no está ligada a programa ni actividad, así que un Líder puede **ver** todas pero solo **editar** las que él mismo creó |
 | `created_at`, `updated_at` | timestamp | — | — | |
 
 ### `deliverables`

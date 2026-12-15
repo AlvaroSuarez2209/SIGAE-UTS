@@ -125,6 +125,42 @@ class Deliverable extends Model
     }
 
     /**
+     * Ajuste de permisos (líder en Entregables/Plantillas): acota el
+     * listado a los entregables que caen bajo algún liderazgo vigente del
+     * usuario — mismo criterio que LeadershipScope::canLeadActivityInPeriod(),
+     * pero como query scope (para no traer a PHP, filtrar y romper la
+     * paginación) y nunca cacheado entre peticiones. Un entregable
+     * transversal (activity_id null) nunca combina con
+     * "leaderships.activity_id" (NULL = NULL no es cierto en SQL), así que
+     * queda excluido del ámbito del líder sin necesidad de una condición
+     * aparte.
+     */
+    public function scopeLedBy($query, User $user)
+    {
+        return $query->whereExists(function ($sub) use ($user) {
+            $sub->selectRaw('1')
+                ->from('leaderships')
+                ->where('leaderships.user_id', $user->id)
+                ->whereColumn('leaderships.academic_period_id', 'deliverables.academic_period_id')
+                ->where('leaderships.starts_at', '<=', now())
+                ->where(fn ($q) => $q->whereNull('leaderships.ends_at')->orWhere('leaderships.ends_at', '>=', now()))
+                ->where(function ($q) {
+                    $q->whereColumn('leaderships.activity_id', 'deliverables.activity_id')
+                        ->orWhere(function ($q2) {
+                            $q2->whereNull('leaderships.activity_id')
+                                ->whereExists(function ($sub2) {
+                                    $sub2->selectRaw('1')
+                                        ->from('teacher_assignments')
+                                        ->whereColumn('teacher_assignments.program_unit_id', 'leaderships.program_unit_id')
+                                        ->whereColumn('teacher_assignments.academic_period_id', 'deliverables.academic_period_id')
+                                        ->whereColumn('teacher_assignments.activity_id', 'deliverables.activity_id');
+                                });
+                        });
+                });
+        });
+    }
+
+    /**
      * Un docente solo puede guardar borrador, adjuntar archivos, agregar
      * enlaces o enviar una evidencia mientras el periodo académico del
      * entregable está Activo — RF-009 nombra 4 estados (planeación,

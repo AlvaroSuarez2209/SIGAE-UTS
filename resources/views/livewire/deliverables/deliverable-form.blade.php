@@ -151,10 +151,12 @@
                             <input type="radio" name="scope_type" wire:model.live="scope_type" value="activity" class="field-radio">
                             Una actividad de la distribución
                         </label>
-                        <label class="flex items-center gap-2 text-sm text-text-secondary">
-                            <input type="radio" name="scope_type" wire:model.live="scope_type" value="cross_cutting" class="field-radio">
-                            Compromiso transversal (sin actividad)
-                        </label>
+                        @unless ($isLeaderOnly)
+                            <label class="flex items-center gap-2 text-sm text-text-secondary">
+                                <input type="radio" name="scope_type" wire:model.live="scope_type" value="cross_cutting" class="field-radio">
+                                Compromiso transversal (sin actividad)
+                            </label>
+                        @endunless
                     </div>
                     <x-field-error field="scope_type" />
                 </div>

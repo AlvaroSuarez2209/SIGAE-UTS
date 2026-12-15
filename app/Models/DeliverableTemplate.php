@@ -7,6 +7,7 @@ use App\Models\Concerns\Auditable;
 use App\Models\Concerns\HasActiveScope;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Http\UploadedFile;
 
@@ -29,6 +30,7 @@ class DeliverableTemplate extends Model
         'max_file_size_mb',
         'weight_percentage',
         'is_active',
+        'created_by',
     ];
 
     protected function casts(): array
@@ -46,6 +48,11 @@ class DeliverableTemplate extends Model
     public function deliverables(): HasMany
     {
         return $this->hasMany(Deliverable::class);
+    }
+
+    public function creator(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'created_by');
     }
 
     public function referenceFiles(): HasMany
