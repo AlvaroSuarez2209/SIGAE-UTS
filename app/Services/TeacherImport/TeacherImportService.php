@@ -9,6 +9,7 @@ use App\Models\Leadership;
 use App\Models\ProgramUnit;
 use App\Models\Role;
 use App\Models\User;
+use App\Rules\CoordinatorOwnProgramUnit;
 use App\Services\Import\ColumnGuide;
 use App\Services\Import\ColumnRequirement;
 use App\Services\Import\SharedColumnGuides;
@@ -311,10 +312,11 @@ class TeacherImportService
 
     /**
      * @param  Collection<int, Collection<string, mixed>>  $rows
+     * @param  User  $actor  usuario que ejecuta la importación — Ajustes 15-dic, prompt 1: si es Coordinación (y no también Administrador), cada fila queda restringida a su propio programa (ver User::isRestrictedToOwnProgramUnit() y App\Rules\CoordinatorOwnProgramUnit::fails(), reutilizado aquí fuera del Validator de Laravel).
      * @param  int  $firstRowNumber  número de fila de Excel (1-based) de la primera fila de $rows — por defecto 2 (encabezados en la fila 1), pero puede venir más adelante cuando el asistente detectó los encabezados en otra fila (ver App\Services\Import\TemplateHeaderRowLocator, que es quien calcula este valor a partir del archivo real subido).
      * @return array<int, array<string, mixed>>
      */
-    public function validateRows(Collection $rows, int $firstRowNumber = 2): array
+    public function validateRows(Collection $rows, User $actor, int $firstRowNumber = 2): array
     {
         $normalizedRows = $rows->values()->map(fn ($row) => $this->normalizeRawRow($row->toArray()));
 
@@ -339,7 +341,7 @@ class TeacherImportService
         $academicPeriods = AcademicPeriod::query()->whereIn('status', ['planning', 'active'])->pluck('name', 'id');
 
         return $normalizedRows
-            ->map(fn ($data, $index) => $this->validateRow($index + $firstRowNumber, $data, $documentCounts, $emailCounts, $programUnits, $roleLabels, $academicPeriods))
+            ->map(fn ($data, $index) => $this->validateRow($index + $firstRowNumber, $data, $documentCounts, $emailCounts, $programUnits, $roleLabels, $academicPeriods, $actor))
             ->all();
     }
 
@@ -362,7 +364,7 @@ class TeacherImportService
         return $data;
     }
 
-    private function validateRow(int $rowNumber, array $data, Collection $documentCounts, Collection $emailCounts, Collection $programUnits, Collection $roleLabels, Collection $academicPeriods): array
+    private function validateRow(int $rowNumber, array $data, Collection $documentCounts, Collection $emailCounts, Collection $programUnits, Collection $roleLabels, Collection $academicPeriods, User $actor): array
     {
         $validator = Validator::make($data, [
             'tipo_documento' => ['required', Rule::in(self::DOCUMENT_TYPES)],
@@ -393,6 +395,8 @@ class TeacherImportService
 
             if ($programUnitId === null) {
                 $errors[] = "El código de programa \"{$data['codigo_programa']}\" no existe en los programas académicos registrados.";
+            } elseif (CoordinatorOwnProgramUnit::fails($actor, $programUnitId)) {
+                $errors[] = "El código de programa \"{$data['codigo_programa']}\" no corresponde a tu propio programa; esta importación solo admite filas de tu programa.";
             }
         }
 
@@ -505,6 +509,8 @@ class TeacherImportService
 
                     if ($leadershipProgramUnitId === null) {
                         $errors[] = "La misional o proceso \"{$leadershipProgramUnitRaw}\" no existe entre los programas académicos activos.";
+                    } elseif (CoordinatorOwnProgramUnit::fails($actor, $leadershipProgramUnitId)) {
+                        $errors[] = "La misional o proceso \"{$leadershipProgramUnitRaw}\" no corresponde a tu propio programa; esta importación solo admite liderazgos de tu programa.";
                     }
                 }
 
@@ -562,7 +568,7 @@ class TeacherImportService
             return $row;
         }
 
-        $this->resolveAction($row);
+        $this->resolveAction($row, $actor);
 
         return $row;
     }
@@ -573,7 +579,7 @@ class TeacherImportService
      * haber creado un usuario conflictivo, así que no basta con confiar en
      * la acción resuelta en la vista previa.
      */
-    private function resolveAction(array &$row): void
+    private function resolveAction(array &$row, User $actor): void
     {
         $data = $row['data'];
 
@@ -591,6 +597,19 @@ class TeacherImportService
 
         if (! $existing) {
             $row['action'] = 'create';
+
+            return;
+        }
+
+        // Ajustes 15-dic, prompt 1: un usuario ya existente que pertenece a
+        // otro programa queda fuera de esta importación para Coordinación
+        // restringida — mismo criterio que UserPolicy::canManage(), que ya
+        // bloquea esta misma edición desde UserForm. program_unit_id null
+        // en el usuario existente nunca bloquea (es "sin programa", no
+        // "otro programa").
+        if ($existing->program_unit_id !== null && CoordinatorOwnProgramUnit::fails($actor, $existing->program_unit_id)) {
+            $row['errors'][] = 'Este documento o correo ya pertenece a un usuario de otro programa; esta importación no permite modificarlo.';
+            $row['action'] = 'reject';
 
             return;
         }
@@ -720,9 +739,10 @@ class TeacherImportService
 
     /**
      * @param  array<int, array<string, mixed>>  $rows  salida de validateRows()
+     * @param  User  $actor  mismo actor de validateRows() — ver su docblock.
      * @return array{created: int, updated: int, skipped: int, rejected: int, rejected_rows: array<int, array>}
      */
-    public function commit(array $rows): array
+    public function commit(array $rows, User $actor): array
     {
         $summary = ['created' => 0, 'updated' => 0, 'skipped' => 0, 'rejected' => 0, 'rejected_rows' => [], 'warnings' => 0];
 
@@ -736,7 +756,7 @@ class TeacherImportService
 
             // Revalida contra el estado actual de la base de datos — no
             // contra la vista previa, que pudo quedar desactualizada.
-            $this->resolveAction($row);
+            $this->resolveAction($row, $actor);
 
             if ($row['errors'] !== []) {
                 $summary['rejected']++;

@@ -43,9 +43,9 @@ class EmploymentTypeCreateRouteTest extends TestCase
         $this->seed(RoleSeeder::class);
     }
 
-    private function coordination(): User
+    private function coordination(array $attributes = []): User
     {
-        $user = User::factory()->create(['is_active' => true]);
+        $user = User::factory()->create(array_merge(['is_active' => true], $attributes));
         $user->roles()->attach(Role::where('name', RoleName::Coordination->value)->first());
 
         return $user;
@@ -73,8 +73,8 @@ class EmploymentTypeCreateRouteTest extends TestCase
 
     public function test_creating_a_teacher_with_an_employment_type_through_the_real_form_persists_it(): void
     {
-        $coordination = $this->coordination();
         $programUnit = ProgramUnit::factory()->create();
+        $coordination = $this->coordination(['program_unit_id' => $programUnit->id]);
 
         $this->actingAs($coordination)->get(route('admin.users.create'))->assertOk();
 

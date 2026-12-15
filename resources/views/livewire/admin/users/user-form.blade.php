@@ -75,12 +75,21 @@
                 Programa de adscripción
                 @if (! $this->requiresProgramInfo()) <span class="font-normal text-text-secondary">(opcional)</span> @endif
             </label>
-            <select wire:model="program_unit_id" class="field-input">
-                <option value="">Seleccionar...</option>
-                @foreach ($programUnits as $programUnit)
-                    <option value="{{ $programUnit->id }}">{{ $programUnit->name }}</option>
-                @endforeach
-            </select>
+            @if ($this->coordinatorHasNoProgramUnit() && $this->requiresProgramInfo())
+                <div class="flex items-center gap-2 rounded-md bg-status-error-subtle p-4 text-sm text-status-error">
+                    <x-icon name="alert-circle" class="h-4 w-4 shrink-0" />
+                    Tu usuario no tiene un programa asignado; contacta al administrador.
+                </div>
+            @elseif (auth()->user()->isRestrictedToOwnProgramUnit())
+                <input type="text" class="field-input" value="{{ $programUnits->first()?->name }}" disabled readonly>
+            @else
+                <select wire:model="program_unit_id" class="field-input">
+                    <option value="">Seleccionar...</option>
+                    @foreach ($programUnits as $programUnit)
+                        <option value="{{ $programUnit->id }}">{{ $programUnit->name }}</option>
+                    @endforeach
+                </select>
+            @endif
             @error('program_unit_id') <p class="field-error">{{ $message }}</p> @enderror
             @if ($this->hasVigenteAssignmentsOrLeaderships())
                 <p class="field-help">

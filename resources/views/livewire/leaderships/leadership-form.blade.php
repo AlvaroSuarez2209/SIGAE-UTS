@@ -10,6 +10,15 @@
         </div>
     @endif
 
+    @if ($this->coordinatorHasNoProgramUnit())
+        <div class="card space-y-4 p-6">
+            <div class="flex items-center gap-2 rounded-md bg-status-error-subtle p-4 text-sm text-status-error">
+                <x-icon name="alert-circle" class="h-4 w-4 shrink-0" />
+                Tu usuario no tiene un programa asignado; contacta al administrador.
+            </div>
+            <a href="{{ $this->leadershipsIndexUrl() }}" class="btn-text text-text-secondary">Volver</a>
+        </div>
+    @else
     <form wire:submit="save" class="card space-y-4 p-6">
         <div>
             <label for="user_id" class="field-label">Líder</label>
@@ -35,12 +44,16 @@
 
         <div>
             <label for="program_unit_id" class="field-label">Programa / Unidad académica</label>
-            <select id="program_unit_id" wire:model="program_unit_id" class="field-input" @if ($periodLocked) disabled @endif aria-invalid="{{ $errors->has('program_unit_id') ? 'true' : 'false' }}" aria-describedby="program_unit_id-error">
-                <option value="">Selecciona un programa</option>
-                @foreach ($programUnits as $unit)
-                    <option value="{{ $unit->id }}">{{ $unit->name }}</option>
-                @endforeach
-            </select>
+            @if (auth()->user()->isRestrictedToOwnProgramUnit())
+                <input type="text" class="field-input" value="{{ $programUnits->first()?->name }}" disabled readonly>
+            @else
+                <select id="program_unit_id" wire:model="program_unit_id" class="field-input" @if ($periodLocked) disabled @endif aria-invalid="{{ $errors->has('program_unit_id') ? 'true' : 'false' }}" aria-describedby="program_unit_id-error">
+                    <option value="">Selecciona un programa</option>
+                    @foreach ($programUnits as $unit)
+                        <option value="{{ $unit->id }}">{{ $unit->name }}</option>
+                    @endforeach
+                </select>
+            @endif
             <x-field-error field="program_unit_id" />
         </div>
 
@@ -107,4 +120,5 @@
             </a>
         </div>
     </form>
+    @endif
 </div>

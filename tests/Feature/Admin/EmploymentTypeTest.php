@@ -83,8 +83,8 @@ class EmploymentTypeTest extends TestCase
 
     public function test_coordination_can_set_the_employment_type_when_creating_a_teacher(): void
     {
-        $coordination = $this->userWithRole(RoleName::Coordination);
         $programUnit = ProgramUnit::factory()->create();
+        $coordination = $this->userWithRole(RoleName::Coordination, ['program_unit_id' => $programUnit->id]);
 
         Livewire::actingAs($coordination)
             ->test(UserForm::class)
@@ -163,8 +163,8 @@ class EmploymentTypeTest extends TestCase
 
     public function test_saving_without_an_employment_type_is_never_blocked(): void
     {
-        $coordination = $this->userWithRole(RoleName::Coordination);
         $programUnit = ProgramUnit::factory()->create();
+        $coordination = $this->userWithRole(RoleName::Coordination, ['program_unit_id' => $programUnit->id]);
 
         Livewire::actingAs($coordination)
             ->test(UserForm::class)
@@ -182,8 +182,8 @@ class EmploymentTypeTest extends TestCase
 
     public function test_an_invalid_employment_type_value_is_rejected(): void
     {
-        $coordination = $this->userWithRole(RoleName::Coordination);
         $programUnit = ProgramUnit::factory()->create();
+        $coordination = $this->userWithRole(RoleName::Coordination, ['program_unit_id' => $programUnit->id]);
 
         Livewire::actingAs($coordination)
             ->test(UserForm::class)
@@ -243,8 +243,8 @@ class EmploymentTypeTest extends TestCase
      */
     public function test_employment_dates_are_required_only_for_four_month_types(): void
     {
-        $coordination = $this->userWithRole(RoleName::Coordination);
         $programUnit = ProgramUnit::factory()->create();
+        $coordination = $this->userWithRole(RoleName::Coordination, ['program_unit_id' => $programUnit->id]);
 
         Livewire::actingAs($coordination)
             ->test(UserForm::class)
@@ -273,8 +273,8 @@ class EmploymentTypeTest extends TestCase
 
     public function test_employment_end_date_must_be_on_or_after_start_date(): void
     {
-        $coordination = $this->userWithRole(RoleName::Coordination);
         $programUnit = ProgramUnit::factory()->create();
+        $coordination = $this->userWithRole(RoleName::Coordination, ['program_unit_id' => $programUnit->id]);
 
         Livewire::actingAs($coordination)
             ->test(UserForm::class)
@@ -293,8 +293,8 @@ class EmploymentTypeTest extends TestCase
 
     public function test_employment_dates_are_saved_for_a_four_month_teacher(): void
     {
-        $coordination = $this->userWithRole(RoleName::Coordination);
         $programUnit = ProgramUnit::factory()->create();
+        $coordination = $this->userWithRole(RoleName::Coordination, ['program_unit_id' => $programUnit->id]);
 
         Livewire::actingAs($coordination)
             ->test(UserForm::class)

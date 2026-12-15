@@ -164,7 +164,9 @@ class TeacherImportTemplateTest extends TestCase
         $row = collect(array_combine($headers, $exampleRow));
         $rows = new Collection([$row]);
 
-        $result = app(TeacherImportService::class)->validateRows($rows);
+        $administrator = $this->userWithRole(RoleName::Administrator);
+
+        $result = app(TeacherImportService::class)->validateRows($rows, $administrator);
 
         $this->assertSame('reject', $result[0]['action']);
         $this->assertTrue(

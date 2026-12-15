@@ -101,7 +101,25 @@ class UserPolicy
         if ($actor->hasRole(RoleName::Coordination)) {
             $targetRoleNames = $target->exists ? $target->roles->pluck('name')->all() : [];
 
-            return array_intersect($targetRoleNames, [RoleName::Administrator->value, RoleName::Coordination->value]) === [];
+            if (array_intersect($targetRoleNames, [RoleName::Administrator->value, RoleName::Coordination->value]) !== []) {
+                return false;
+            }
+
+            // Ajustes 15-dic, prompt 1: Coordinación solo gestiona cuentas
+            // de SU PROPIO programa — un Docente/Líder existente con
+            // program_unit_id de otro programa queda fuera, igual que ya
+            // pasa con los roles de gestión. target->program_unit_id
+            // === null (Auditor, o un registro histórico sin programa)
+            // nunca se bloquea por este motivo: la restricción es "otro
+            // programa", no "sin programa".
+            if ($actor->isRestrictedToOwnProgramUnit()
+                && $target->exists
+                && $target->program_unit_id !== null
+                && $target->program_unit_id !== $actor->program_unit_id) {
+                return false;
+            }
+
+            return true;
         }
 
         return false;

@@ -171,6 +171,22 @@ class User extends Authenticatable
         return false;
     }
 
+    /**
+     * Ajustes 15-dic, prompt 1: Coordinación solo puede crear/editar
+     * liderazgos, asignaciones, usuarios (docente/líder) y filas
+     * importadas dentro de SU PROPIO programa (program_unit_id) —
+     * Administrador nunca se restringe, incluso si también tiene el rol
+     * Coordinación (un actor con ambos roles sigue viendo todo). El valor
+     * de program_unit_id puede ser null aunque este método devuelva true
+     * (Coordinación sin programa de adscripción asignado) — cada llamador
+     * decide qué hacer en ese caso (bloquear con un aviso claro), nunca
+     * interpretarlo como "sin restricción".
+     */
+    public function isRestrictedToOwnProgramUnit(): bool
+    {
+        return $this->hasRole(RoleName::Coordination) && ! $this->hasRole(RoleName::Administrator);
+    }
+
     public function sendPasswordResetNotification($token): void
     {
         $this->notify(new ResetPasswordNotification($token));

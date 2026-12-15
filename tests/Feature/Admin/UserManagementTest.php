@@ -79,8 +79,8 @@ class UserManagementTest extends TestCase
         // solo se usa más abajo para la petición real que confirma el
         // flash, nunca para crear al docente (eso ya es de Coordinación).
         $admin = $this->userWithRole(RoleName::Administrator);
-        $coordination = $this->userWithRole(RoleName::Coordination);
         $programUnit = ProgramUnit::factory()->create();
+        $coordination = $this->userWithRole(RoleName::Coordination, ['program_unit_id' => $programUnit->id]);
 
         Livewire::actingAs($coordination)
             ->test(UserForm::class)
@@ -116,10 +116,10 @@ class UserManagementTest extends TestCase
      */
     public function test_document_type_and_program_unit_are_saved_on_create_and_on_edit(): void
     {
-        $coordination = $this->userWithRole(RoleName::Coordination);
         $admin = $this->userWithRole(RoleName::Administrator);
         $programUnit = ProgramUnit::factory()->create();
         $otherProgramUnit = ProgramUnit::factory()->create();
+        $coordination = $this->userWithRole(RoleName::Coordination, ['program_unit_id' => $programUnit->id]);
 
         Livewire::actingAs($coordination)
             ->test(UserForm::class)
@@ -318,8 +318,8 @@ class UserManagementTest extends TestCase
 
     public function test_a_four_month_type_without_dates_is_rejected(): void
     {
-        $coordination = $this->userWithRole(RoleName::Coordination);
         $programUnit = ProgramUnit::factory()->create();
+        $coordination = $this->userWithRole(RoleName::Coordination, ['program_unit_id' => $programUnit->id]);
 
         Livewire::actingAs($coordination)
             ->test(UserForm::class)
@@ -338,8 +338,8 @@ class UserManagementTest extends TestCase
 
     public function test_an_employment_end_date_before_the_start_date_is_rejected(): void
     {
-        $coordination = $this->userWithRole(RoleName::Coordination);
         $programUnit = ProgramUnit::factory()->create();
+        $coordination = $this->userWithRole(RoleName::Coordination, ['program_unit_id' => $programUnit->id]);
 
         Livewire::actingAs($coordination)
             ->test(UserForm::class)
@@ -360,8 +360,8 @@ class UserManagementTest extends TestCase
 
     public function test_an_11m_or_planta_type_accepts_empty_employment_dates(): void
     {
-        $coordination = $this->userWithRole(RoleName::Coordination);
         $programUnit = ProgramUnit::factory()->create();
+        $coordination = $this->userWithRole(RoleName::Coordination, ['program_unit_id' => $programUnit->id]);
 
         Livewire::actingAs($coordination)
             ->test(UserForm::class)
@@ -381,8 +381,9 @@ class UserManagementTest extends TestCase
         $this->assertNull($created->employment_starts_at);
         $this->assertNull($created->employment_ends_at);
 
-        $plantaCoordination = $this->userWithRole(RoleName::Coordination);
-        $plantaUser = $this->userWithRole(RoleName::Teacher);
+        $plantaProgramUnit = ProgramUnit::factory()->create();
+        $plantaCoordination = $this->userWithRole(RoleName::Coordination, ['program_unit_id' => $plantaProgramUnit->id]);
+        $plantaUser = $this->userWithRole(RoleName::Teacher, ['program_unit_id' => $plantaProgramUnit->id]);
 
         Livewire::actingAs($plantaCoordination)
             ->test(UserForm::class, ['user' => $plantaUser])
@@ -393,8 +394,8 @@ class UserManagementTest extends TestCase
 
     public function test_saving_without_an_employment_type_keeps_it_undefined(): void
     {
-        $coordination = $this->userWithRole(RoleName::Coordination);
         $programUnit = ProgramUnit::factory()->create();
+        $coordination = $this->userWithRole(RoleName::Coordination, ['program_unit_id' => $programUnit->id]);
 
         Livewire::actingAs($coordination)
             ->test(UserForm::class)
@@ -820,7 +821,8 @@ class UserManagementTest extends TestCase
      */
     public function test_creating_a_user_redirects_to_an_url_without_a_page_parameter(): void
     {
-        $coordination = $this->userWithRole(RoleName::Coordination);
+        $programUnit = ProgramUnit::factory()->create();
+        $coordination = $this->userWithRole(RoleName::Coordination, ['program_unit_id' => $programUnit->id]);
         $teachers = User::factory()->count(30)->create(['is_active' => true]);
         $teachers->each(fn ($user) => $user->roles()->attach(Role::where('name', RoleName::Teacher->value)->first()));
 
@@ -838,7 +840,7 @@ class UserManagementTest extends TestCase
             ->set('password', 'Password123!')
             ->set('selectedRoles', [RoleName::Teacher->value])
             ->set('document_type', 'CC')
-            ->set('program_unit_id', ProgramUnit::factory()->create()->id)
+            ->set('program_unit_id', $programUnit->id)
             ->call('save')
             ->assertHasNoErrors()
             ->assertRedirect(route('admin.users.index', ['search' => '', 'roleFilter' => '']));

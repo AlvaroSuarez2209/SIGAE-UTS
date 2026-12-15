@@ -38,9 +38,9 @@ class TeacherAssignmentHourLimitTest extends TestCase
         $this->seed(RoleSeeder::class);
     }
 
-    private function userWithRole(RoleName $role): User
+    private function userWithRole(RoleName $role, array $attributes = []): User
     {
-        $user = User::factory()->create(['is_active' => true]);
+        $user = User::factory()->create(array_merge(['is_active' => true], $attributes));
         $user->roles()->attach(Role::where('name', $role->value)->first());
 
         return $user;
@@ -61,7 +61,7 @@ class TeacherAssignmentHourLimitTest extends TestCase
         $period = AcademicPeriod::factory()->create(['status' => AcademicPeriodStatus::Active]);
         $activity = Activity::factory()->create();
         $programUnit = ProgramUnit::factory()->create();
-
+        $coordination->update(['program_unit_id' => $programUnit->id]);
         Livewire::actingAs($coordination)
             ->test(AssignmentForm::class)
             ->set('user_id', $teacher->id)
@@ -89,7 +89,7 @@ class TeacherAssignmentHourLimitTest extends TestCase
         $existingActivity = Activity::factory()->create();
         $newActivity = Activity::factory()->create();
         $programUnit = ProgramUnit::factory()->create();
-
+        $coordination->update(['program_unit_id' => $programUnit->id]);
         TeacherAssignment::factory()->create([
             'user_id' => $teacher->id,
             'academic_period_id' => $period->id,
@@ -128,7 +128,7 @@ class TeacherAssignmentHourLimitTest extends TestCase
         $period = AcademicPeriod::factory()->create(['status' => AcademicPeriodStatus::Active]);
         $activity = Activity::factory()->create();
         $programUnit = ProgramUnit::factory()->create();
-
+        $coordination->update(['program_unit_id' => $programUnit->id]);
         $assignment = TeacherAssignment::factory()->create([
             'user_id' => $teacher->id,
             'academic_period_id' => $period->id,
@@ -153,7 +153,7 @@ class TeacherAssignmentHourLimitTest extends TestCase
         $period = AcademicPeriod::factory()->create(['status' => AcademicPeriodStatus::Active]);
         $activity = Activity::factory()->create();
         $programUnit = ProgramUnit::factory()->create();
-
+        $coordination->update(['program_unit_id' => $programUnit->id]);
         $assignment = TeacherAssignment::factory()->create([
             'user_id' => $teacher->id,
             'academic_period_id' => $period->id,
@@ -182,7 +182,7 @@ class TeacherAssignmentHourLimitTest extends TestCase
         $period = AcademicPeriod::factory()->create(['status' => AcademicPeriodStatus::Active]);
         $activity = Activity::factory()->create();
         $programUnit = ProgramUnit::factory()->create();
-
+        $coordination->update(['program_unit_id' => $programUnit->id]);
         $component = Livewire::actingAs($coordination)
             ->test(AssignmentForm::class)
             ->set('user_id', $teacher->id)
@@ -211,7 +211,7 @@ class TeacherAssignmentHourLimitTest extends TestCase
         $period = AcademicPeriod::factory()->create(['status' => AcademicPeriodStatus::Active]);
         $activity = Activity::factory()->create();
         $programUnit = ProgramUnit::factory()->create();
-
+        $coordination->update(['program_unit_id' => $programUnit->id]);
         $component = Livewire::actingAs($coordination)
             ->test(AssignmentForm::class)
             ->set('user_id', $teacher->id)
@@ -227,7 +227,8 @@ class TeacherAssignmentHourLimitTest extends TestCase
 
     public function test_a_four_month_teacher_with_dates_shows_the_date_range_warning(): void
     {
-        $coordination = $this->userWithRole(RoleName::Coordination);
+        $programUnit = ProgramUnit::factory()->create();
+        $coordination = $this->userWithRole(RoleName::Coordination, ['program_unit_id' => $programUnit->id]);
         $teacher = $this->teacherWithEmploymentType('medio_tiempo_4m');
         $teacher->update(['employment_starts_at' => '2026-02-01', 'employment_ends_at' => '2026-05-31']);
 
@@ -260,7 +261,7 @@ class TeacherAssignmentHourLimitTest extends TestCase
         $period = AcademicPeriod::factory()->create(['status' => AcademicPeriodStatus::Active]);
         $activity = Activity::factory()->create();
         $programUnit = ProgramUnit::factory()->create();
-
+        $coordination->update(['program_unit_id' => $programUnit->id]);
         EmploymentTypeHourLimit::where('employment_type', 'medio_tiempo_11m')->update(['weekly_hour_limit' => 5]);
 
         Livewire::actingAs($coordination)
@@ -305,7 +306,7 @@ class TeacherAssignmentHourLimitTest extends TestCase
         $teacher = $this->teacherWithEmploymentType($employmentType);
         $period = AcademicPeriod::factory()->create(['status' => AcademicPeriodStatus::Active]);
         $programUnit = ProgramUnit::factory()->create();
-
+        $coordination->update(['program_unit_id' => $programUnit->id]);
         if ($extraMinutesAtLimit > 0) {
             TeacherPeriodExtraMinutes::factory()->create([
                 'user_id' => $teacher->id,
@@ -355,7 +356,7 @@ class TeacherAssignmentHourLimitTest extends TestCase
         $teacher = $this->teacherWithEmploymentType('planta'); // tope 40 h = 2.400 min
         $period = AcademicPeriod::factory()->create(['status' => AcademicPeriodStatus::Active]);
         $programUnit = ProgramUnit::factory()->create();
-
+        $coordination->update(['program_unit_id' => $programUnit->id]);
         TeacherPeriodExtraMinutes::factory()->create([
             'user_id' => $teacher->id,
             'academic_period_id' => $period->id,

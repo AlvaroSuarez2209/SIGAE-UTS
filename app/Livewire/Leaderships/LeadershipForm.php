@@ -11,6 +11,7 @@ use App\Models\ProgramUnit;
 use App\Models\Subcomponent;
 use App\Models\User;
 use App\Notifications\Leadership\LeadershipAssignedNotification;
+use App\Rules\CoordinatorOwnProgramUnit;
 use App\Services\Mail\QueueFlusher;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Layout;
@@ -66,6 +67,16 @@ class LeadershipForm extends LivewireComponent
     {
         $this->leadership = $leadership?->exists ? $leadership : null;
 
+        // Ajustes 15-dic, prompt 1, punto 5: Coordinación no debe poder
+        // abrir a editar un liderazgo de un programa que no es el suyo —
+        // mismo criterio de "otro programa" que UserPolicy::canManage(),
+        // pero esto no vive en una policy propia de Leadership, así que
+        // se revisa aquí directamente.
+        if ($this->leadership && auth()->user()->isRestrictedToOwnProgramUnit()
+            && $this->leadership->program_unit_id !== auth()->user()->program_unit_id) {
+            abort(403);
+        }
+
         if ($this->leadership) {
             $this->user_id = $this->leadership->user_id;
             $this->academic_period_id = $this->leadership->academic_period_id;
@@ -83,7 +94,24 @@ class LeadershipForm extends LivewireComponent
             $this->periodLocked = in_array($this->leadership->academicPeriod->status->value, ['closed', 'archived']);
         } else {
             $this->starts_at = now()->toDateString();
+
+            // Punto 2: al crear, el programa queda preseleccionado con el
+            // propio de Coordinación — la vista lo muestra bloqueado (ver
+            // render(), que además limita la lista a esa única opción).
+            if (auth()->user()->isRestrictedToOwnProgramUnit()) {
+                $this->program_unit_id = auth()->user()->program_unit_id;
+            }
         }
+    }
+
+    /**
+     * Punto 4: Coordinación sin programa de adscripción asignado no
+     * puede crear/editar nada aquí — la vista reemplaza el formulario
+     * completo por un aviso (ver leadership-form.blade.php).
+     */
+    public function coordinatorHasNoProgramUnit(): bool
+    {
+        return auth()->user()->isRestrictedToOwnProgramUnit() && auth()->user()->program_unit_id === null;
     }
 
     public function updatedComponentId(): void
@@ -105,13 +133,19 @@ class LeadershipForm extends LivewireComponent
             return;
         }
 
+        if ($this->coordinatorHasNoProgramUnit()) {
+            $this->addError('program_unit_id', 'Tu usuario no tiene un programa asignado; contacta al administrador.');
+
+            return;
+        }
+
         $data = $this->validate([
             'user_id' => ['required', 'exists:users,id'],
             'academic_period_id' => [
                 'required',
                 Rule::exists('academic_periods', 'id')->whereIn('status', ['planning', 'active']),
             ],
-            'program_unit_id' => ['required', 'exists:program_units,id'],
+            'program_unit_id' => ['required', 'exists:program_units,id', new CoordinatorOwnProgramUnit(auth()->user())],
             'activity_id' => ['nullable', 'exists:activities,id'],
             'starts_at' => ['required', 'date'],
             'ends_at' => ['nullable', 'date', 'after_or_equal:starts_at'],
@@ -162,10 +196,15 @@ class LeadershipForm extends LivewireComponent
                 ->orWhere('id', $this->academic_period_id)
                 ->orderByDesc('start_date')
                 ->get(),
-            'programUnits' => ProgramUnit::where('is_active', true)
-                ->orWhere('id', $this->program_unit_id)
-                ->orderByAccentInsensitive('name')
-                ->get(),
+            // Punto 2: Coordinación solo ve su propio programa en el
+            // selector (vacío si no tiene uno asignado — ver
+            // coordinatorHasNoProgramUnit()).
+            'programUnits' => auth()->user()->isRestrictedToOwnProgramUnit()
+                ? ProgramUnit::where('id', auth()->user()->program_unit_id)->get()
+                : ProgramUnit::where('is_active', true)
+                    ->orWhere('id', $this->program_unit_id)
+                    ->orderByAccentInsensitive('name')
+                    ->get(),
             // Cascada Componente > Subcomponente > Actividad (punto 13):
             // cada nivel solo ofrece activos (punto 1) en orden A-Z
             // (punto 6), salvo el que ya tenga asignado el liderazgo que

@@ -29,9 +29,9 @@ class TeacherAssignmentTest extends TestCase
         $this->seed(RoleSeeder::class);
     }
 
-    private function userWithRole(RoleName $role): User
+    private function userWithRole(RoleName $role, array $attributes = []): User
     {
-        $user = User::factory()->create(['is_active' => true]);
+        $user = User::factory()->create(array_merge(['is_active' => true], $attributes));
         $user->roles()->attach(Role::where('name', $role->value)->first());
 
         return $user;
@@ -56,7 +56,7 @@ class TeacherAssignmentTest extends TestCase
      */
     public function test_the_save_button_disables_itself_and_shows_a_loading_state(): void
     {
-        $coordination = $this->userWithRole(RoleName::Coordination);
+        $coordination = $this->userWithRole(RoleName::Coordination, ['program_unit_id' => ProgramUnit::factory()->create()->id]);
 
         Livewire::actingAs($coordination)
             ->test(AssignmentForm::class)
@@ -67,11 +67,11 @@ class TeacherAssignmentTest extends TestCase
 
     public function test_coordination_can_register_a_teacher_assignment(): void
     {
-        $coordination = $this->userWithRole(RoleName::Coordination);
+        $programUnit = ProgramUnit::factory()->create();
+        $coordination = $this->userWithRole(RoleName::Coordination, ['program_unit_id' => $programUnit->id]);
         $teacher = $this->teacher();
         $period = AcademicPeriod::factory()->create(['status' => AcademicPeriodStatus::Active]);
         $activity = Activity::factory()->create();
-        $programUnit = ProgramUnit::factory()->create();
 
         Livewire::actingAs($coordination)
             ->test(AssignmentForm::class)
@@ -303,11 +303,11 @@ class TeacherAssignmentTest extends TestCase
      */
     public function test_creating_an_assignment_redirects_to_an_url_without_a_page_parameter(): void
     {
-        $coordination = $this->userWithRole(RoleName::Coordination);
+        $programUnit = ProgramUnit::factory()->create();
+        $coordination = $this->userWithRole(RoleName::Coordination, ['program_unit_id' => $programUnit->id]);
         $teacher = $this->teacher();
         $period = AcademicPeriod::factory()->create(['status' => AcademicPeriodStatus::Active]);
         $activity = Activity::factory()->create();
-        $programUnit = ProgramUnit::factory()->create();
 
         $form = Livewire::actingAs($coordination)
             ->test(AssignmentForm::class)
@@ -325,5 +325,69 @@ class TeacherAssignmentTest extends TestCase
 
         parse_str((string) parse_url($redirectUrl, PHP_URL_QUERY), $query);
         $this->assertArrayNotHasKey('page', $query);
+    }
+
+    /**
+     * Ajustes 15-dic, prompt 1: Coordinación solo ve su propio programa en
+     * el selector de "Programa / Unidad académica" — preseleccionado y
+     * como única opción.
+     */
+    public function test_coordination_only_sees_its_own_program_unit_in_the_assignment_form(): void
+    {
+        $ownProgram = ProgramUnit::factory()->create(['name' => 'Ingeniería de Sistemas']);
+        $otherProgram = ProgramUnit::factory()->create(['name' => 'Ingeniería Electrónica']);
+        $coordination = $this->userWithRole(RoleName::Coordination, ['program_unit_id' => $ownProgram->id]);
+
+        $html = Livewire::actingAs($coordination)
+            ->test(AssignmentForm::class)
+            ->assertSee($ownProgram->name)
+            ->html();
+
+        $this->assertStringNotContainsString($otherProgram->name, $html);
+    }
+
+    public function test_coordination_cannot_save_an_assignment_for_another_program(): void
+    {
+        $ownProgram = ProgramUnit::factory()->create();
+        $otherProgram = ProgramUnit::factory()->create();
+        $coordination = $this->userWithRole(RoleName::Coordination, ['program_unit_id' => $ownProgram->id]);
+        $teacher = $this->teacher();
+        $period = AcademicPeriod::factory()->create(['status' => AcademicPeriodStatus::Active]);
+        $activity = Activity::factory()->create();
+
+        Livewire::actingAs($coordination)
+            ->test(AssignmentForm::class)
+            ->set('user_id', $teacher->id)
+            ->set('academic_period_id', $period->id)
+            ->set('activity_id', $activity->id)
+            ->set('program_unit_id', $otherProgram->id)
+            ->set('assigned_hours', '5')
+            ->call('save')
+            ->assertHasErrors('program_unit_id');
+
+        $this->assertDatabaseMissing('teacher_assignments', ['program_unit_id' => $otherProgram->id]);
+    }
+
+    public function test_administrator_can_still_choose_any_program_in_the_assignment_form(): void
+    {
+        $admin = $this->userWithRole(RoleName::Administrator);
+        $programA = ProgramUnit::factory()->create(['name' => 'Programa A']);
+        $programB = ProgramUnit::factory()->create(['name' => 'Programa B']);
+
+        $html = Livewire::actingAs($admin)
+            ->test(AssignmentForm::class)
+            ->html();
+
+        $this->assertStringContainsString($programA->name, $html);
+        $this->assertStringContainsString($programB->name, $html);
+    }
+
+    public function test_coordination_without_a_program_unit_is_blocked_from_creating_an_assignment(): void
+    {
+        $coordination = $this->userWithRole(RoleName::Coordination, ['program_unit_id' => null]);
+
+        Livewire::actingAs($coordination)
+            ->test(AssignmentForm::class)
+            ->assertSee('Tu usuario no tiene un programa asignado; contacta al administrador.');
     }
 }

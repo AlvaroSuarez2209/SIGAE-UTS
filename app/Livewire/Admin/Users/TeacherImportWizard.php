@@ -118,7 +118,7 @@ class TeacherImportWizard extends Component
         }
 
         $this->originalFileName = $this->file->getClientOriginalName();
-        $this->rows = app(TeacherImportService::class)->validateRows($rows, $located['rowIndex'] + 2);
+        $this->rows = app(TeacherImportService::class)->validateRows($rows, auth()->user(), $located['rowIndex'] + 2);
         $this->step = 'preview';
     }
 
@@ -126,7 +126,7 @@ class TeacherImportWizard extends Component
     {
         Gate::authorize('importTeacherAccounts', User::class);
 
-        $summary = app(TeacherImportService::class)->commit($this->rows);
+        $summary = app(TeacherImportService::class)->commit($this->rows, auth()->user());
 
         AuditLog::record('teachers_bulk_imported', null, [
             'file_name' => $this->originalFileName,

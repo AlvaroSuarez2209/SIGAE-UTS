@@ -33,9 +33,9 @@ class LeadershipTest extends TestCase
         $this->seed(RoleSeeder::class);
     }
 
-    private function userWithRole(RoleName $role): User
+    private function userWithRole(RoleName $role, array $attributes = []): User
     {
-        $user = User::factory()->create(['is_active' => true]);
+        $user = User::factory()->create(array_merge(['is_active' => true], $attributes));
         $user->roles()->attach(Role::where('name', $role->value)->first());
 
         return $user;
@@ -509,5 +509,87 @@ class LeadershipTest extends TestCase
 
         parse_str((string) parse_url($redirectUrl, PHP_URL_QUERY), $query);
         $this->assertArrayNotHasKey('page', $query);
+    }
+
+    /**
+     * Ajustes 15-dic, prompt 1: Coordinación solo ve su propio programa en
+     * el selector — preseleccionado y como única opción.
+     */
+    public function test_coordination_only_sees_its_own_program_unit_in_the_form(): void
+    {
+        $ownProgram = ProgramUnit::factory()->create(['name' => 'Ingeniería de Sistemas']);
+        $otherProgram = ProgramUnit::factory()->create(['name' => 'Ingeniería Electrónica']);
+        $coordination = $this->userWithRole(RoleName::Coordination, ['program_unit_id' => $ownProgram->id]);
+
+        $html = Livewire::actingAs($coordination)
+            ->test(LeadershipForm::class)
+            ->assertSee($ownProgram->name)
+            ->html();
+
+        $this->assertStringNotContainsString($otherProgram->name, $html);
+    }
+
+    public function test_coordination_cannot_save_a_leadership_for_another_program(): void
+    {
+        $ownProgram = ProgramUnit::factory()->create();
+        $otherProgram = ProgramUnit::factory()->create();
+        $coordination = $this->userWithRole(RoleName::Coordination, ['program_unit_id' => $ownProgram->id]);
+        $leader = $this->userWithRole(RoleName::Leader);
+        $period = AcademicPeriod::factory()->create(['status' => AcademicPeriodStatus::Active]);
+
+        Livewire::actingAs($coordination)
+            ->test(LeadershipForm::class)
+            ->set('user_id', $leader->id)
+            ->set('academic_period_id', $period->id)
+            ->set('program_unit_id', $otherProgram->id)
+            ->set('activity_id', null)
+            ->set('starts_at', now()->toDateString())
+            ->call('save')
+            ->assertHasErrors('program_unit_id');
+
+        $this->assertDatabaseMissing('leaderships', ['program_unit_id' => $otherProgram->id]);
+    }
+
+    public function test_administrator_can_still_choose_any_program_in_the_leadership_form(): void
+    {
+        $admin = $this->userWithRole(RoleName::Administrator);
+        $programA = ProgramUnit::factory()->create(['name' => 'Programa A']);
+        $programB = ProgramUnit::factory()->create(['name' => 'Programa B']);
+
+        $html = Livewire::actingAs($admin)
+            ->test(LeadershipForm::class)
+            ->html();
+
+        $this->assertStringContainsString($programA->name, $html);
+        $this->assertStringContainsString($programB->name, $html);
+    }
+
+    public function test_coordination_without_a_program_unit_is_blocked_from_creating_a_leadership(): void
+    {
+        $coordination = $this->userWithRole(RoleName::Coordination, ['program_unit_id' => null]);
+
+        Livewire::actingAs($coordination)
+            ->test(LeadershipForm::class)
+            ->assertSee('Tu usuario no tiene un programa asignado; contacta al administrador.');
+    }
+
+    public function test_coordination_cannot_edit_a_leadership_from_another_program(): void
+    {
+        $ownProgram = ProgramUnit::factory()->create();
+        $otherProgram = ProgramUnit::factory()->create();
+        $coordination = $this->userWithRole(RoleName::Coordination, ['program_unit_id' => $ownProgram->id]);
+        $leader = $this->userWithRole(RoleName::Leader);
+        $period = AcademicPeriod::factory()->create(['status' => AcademicPeriodStatus::Active]);
+
+        $leadership = Leadership::factory()->create([
+            'user_id' => $leader->id,
+            'academic_period_id' => $period->id,
+            'program_unit_id' => $otherProgram->id,
+            'activity_id' => null,
+            'starts_at' => now()->subMonth(),
+            'ends_at' => null,
+        ]);
+
+        $this->actingAs($coordination)->get("/leaderships/{$leadership->id}/edit")->assertForbidden();
     }
 }

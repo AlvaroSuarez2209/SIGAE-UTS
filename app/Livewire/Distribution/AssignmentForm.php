@@ -11,6 +11,7 @@ use App\Models\ProgramUnit;
 use App\Models\TeacherAssignment;
 use App\Models\TeacherPeriodExtraMinutes;
 use App\Models\User;
+use App\Rules\CoordinatorOwnProgramUnit;
 use App\Services\Distribution\HourBudget;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Layout;
@@ -122,6 +123,11 @@ class AssignmentForm extends Component
         $this->assignment = $teacherAssignment?->exists ? $teacherAssignment : null;
 
         if ($this->assignment) {
+            if (auth()->user()->isRestrictedToOwnProgramUnit()
+                && $this->assignment->program_unit_id !== auth()->user()->program_unit_id) {
+                abort(403);
+            }
+
             $this->user_id = $this->assignment->user_id;
             $this->academic_period_id = $this->assignment->academic_period_id;
             $this->activity_id = $this->assignment->activity_id;
@@ -129,9 +135,16 @@ class AssignmentForm extends Component
             $this->assigned_hours = rtrim(rtrim((string) $this->assignment->assigned_hours, '0'), '.');
             $this->notes = (string) $this->assignment->notes;
             $this->periodLocked = in_array($this->assignment->academicPeriod->status->value, ['closed', 'archived']);
+        } elseif (auth()->user()->isRestrictedToOwnProgramUnit()) {
+            $this->program_unit_id = auth()->user()->program_unit_id;
         }
 
         $this->syncExtraMinutes();
+    }
+
+    public function coordinatorHasNoProgramUnit(): bool
+    {
+        return auth()->user()->isRestrictedToOwnProgramUnit() && auth()->user()->program_unit_id === null;
     }
 
     public function updatedUserId(): void
@@ -208,6 +221,12 @@ class AssignmentForm extends Component
             return;
         }
 
+        if ($this->coordinatorHasNoProgramUnit()) {
+            $this->addError('program_unit_id', 'Tu usuario no tiene un programa asignado; contacta al administrador.');
+
+            return;
+        }
+
         $data = $this->validate([
             'user_id' => ['required', 'exists:users,id'],
             'academic_period_id' => [
@@ -215,7 +234,7 @@ class AssignmentForm extends Component
                 Rule::exists('academic_periods', 'id')->whereIn('status', ['planning', 'active']),
             ],
             'activity_id' => ['required', 'exists:activities,id'],
-            'program_unit_id' => ['required', 'exists:program_units,id'],
+            'program_unit_id' => ['required', 'exists:program_units,id', new CoordinatorOwnProgramUnit(auth()->user())],
             // Segunda revisión de la directora, punto 5: horas académicas
             // (45 min) ENTERAS — ya no "40.5", la fracción adicional vive
             // aparte, una sola vez por docente+periodo (ver
@@ -333,10 +352,12 @@ class AssignmentForm extends Component
                 ->orWhere('id', $this->activity_id)
                 ->orderedByHierarchy()
                 ->get(),
-            'programUnits' => ProgramUnit::where('is_active', true)
-                ->orWhere('id', $this->program_unit_id)
-                ->orderByAccentInsensitive('name')
-                ->get(),
+            'programUnits' => auth()->user()->isRestrictedToOwnProgramUnit()
+                ? ProgramUnit::where('id', auth()->user()->program_unit_id)->get()
+                : ProgramUnit::where('is_active', true)
+                    ->orWhere('id', $this->program_unit_id)
+                    ->orderByAccentInsensitive('name')
+                    ->get(),
         ])->title($this->assignment ? 'Editar asignación' : 'Nueva asignación');
     }
 }

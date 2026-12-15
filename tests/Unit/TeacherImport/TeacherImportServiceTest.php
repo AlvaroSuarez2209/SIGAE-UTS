@@ -2,6 +2,7 @@
 
 namespace Tests\Unit\TeacherImport;
 
+use App\Enums\RoleName;
 use App\Models\ProgramUnit;
 use App\Models\Role;
 use App\Models\User;
@@ -16,6 +17,16 @@ class TeacherImportServiceTest extends TestCase
 
     private TeacherImportService $service;
 
+    /**
+     * Actor por defecto de este archivo: Administrador, nunca restringido
+     * a un programa propio (ver User::isRestrictedToOwnProgramUnit()) —
+     * estas pruebas ya existían antes de la restricción por programa del
+     * ajuste 15-dic (prompt 1) y no la ejercitan, así que deben seguir
+     * comportándose exactamente igual. La restricción de Coordinación
+     * tiene su propia prueba dedicada más abajo.
+     */
+    private User $actor;
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -23,6 +34,9 @@ class TeacherImportServiceTest extends TestCase
         $this->seed(RoleSeeder::class);
 
         $this->service = app(TeacherImportService::class);
+
+        $this->actor = User::factory()->create(['is_active' => true]);
+        $this->actor->roles()->attach(Role::where('name', RoleName::Administrator->value)->first());
     }
 
     private function row(array $overrides = []): array
@@ -42,7 +56,7 @@ class TeacherImportServiceTest extends TestCase
     {
         $collection = collect($rows)->map(fn (array $row) => collect($row));
 
-        return $this->service->validateRows($collection);
+        return $this->service->validateRows($collection, $this->actor);
     }
 
     public function test_a_fully_valid_row_is_resolved_as_create(): void
@@ -267,7 +281,7 @@ class TeacherImportServiceTest extends TestCase
         $result = $this->validate([$this->row()]);
         $this->assertSame('skip', $result[0]['action']);
 
-        $summary = $this->service->commit($result);
+        $summary = $this->service->commit($result, $this->actor);
 
         $this->assertSame(0, $summary['updated']);
         $this->assertSame(0, $summary['created']);
@@ -276,5 +290,75 @@ class TeacherImportServiceTest extends TestCase
 
         $existing->refresh();
         $this->assertTrue($existing->updated_at->isYesterday(), 'No debió escribirse nada sobre una fila sin cambios reales.');
+    }
+
+    /**
+     * Ajustes 15-dic, prompt 1: Coordinación restringida a su propio
+     * programa (ver User::isRestrictedToOwnProgramUnit()) no puede
+     * importar filas de otro programa — ni crear ni actualizar.
+     */
+    public function test_coordination_restricted_to_its_own_program_cannot_import_a_row_from_another_program(): void
+    {
+        ProgramUnit::factory()->create(['name' => 'Ingeniería de Sistemas']);
+        $ownProgram = ProgramUnit::factory()->create(['name' => 'Ingeniería Electrónica']);
+
+        $coordination = User::factory()->create(['is_active' => true, 'program_unit_id' => $ownProgram->id]);
+        $coordination->roles()->attach(Role::where('name', RoleName::Coordination->value)->first());
+
+        $collection = collect([$this->row()])->map(fn (array $row) => collect($row));
+        $result = $this->service->validateRows($collection, $coordination);
+
+        $this->assertSame('reject', $result[0]['action']);
+        $this->assertTrue(
+            collect($result[0]['errors'])->contains(fn ($e) => str_contains($e, 'no corresponde a tu propio programa'))
+        );
+        $this->assertDatabaseMissing('users', ['email' => $this->row()['correo_institucional']]);
+    }
+
+    public function test_coordination_restricted_to_its_own_program_can_import_a_row_from_its_program(): void
+    {
+        $ownProgram = ProgramUnit::factory()->create(['name' => 'Ingeniería de Sistemas']);
+
+        $coordination = User::factory()->create(['is_active' => true, 'program_unit_id' => $ownProgram->id]);
+        $coordination->roles()->attach(Role::where('name', RoleName::Coordination->value)->first());
+
+        $collection = collect([$this->row()])->map(fn (array $row) => collect($row));
+        $result = $this->service->validateRows($collection, $coordination);
+
+        $this->assertSame([], $result[0]['errors']);
+        $this->assertSame('create', $result[0]['action']);
+    }
+
+    /**
+     * Un usuario ya existente de OTRO programa queda fuera de la
+     * importación para una Coordinación restringida, aunque el archivo no
+     * le cambie ningún dato — mismo criterio que UserPolicy::canManage().
+     */
+    public function test_coordination_restricted_to_its_own_program_cannot_import_an_existing_user_from_another_program(): void
+    {
+        $otherProgram = ProgramUnit::factory()->create(['name' => 'Ingeniería de Sistemas']);
+        $ownProgram = ProgramUnit::factory()->create(['name' => 'Ingeniería Electrónica']);
+
+        User::factory()->create([
+            'document_number' => '1000000001',
+            'email' => 'ana.perez@uts.edu.co',
+            'program_unit_id' => $otherProgram->id,
+            'is_active' => true,
+        ]);
+
+        $coordination = User::factory()->create(['is_active' => true, 'program_unit_id' => $ownProgram->id]);
+        $coordination->roles()->attach(Role::where('name', RoleName::Coordination->value)->first());
+
+        // codigo_programa apunta al propio programa de la coordinadora
+        // (pasa esa validación), pero el usuario ya existente (mismo
+        // documento/correo) pertenece a otro programa distinto — el
+        // bloqueo real debe venir de resolveAction(), no de la columna.
+        $collection = collect([$this->row(['codigo_programa' => 'Ingeniería Electrónica'])])->map(fn (array $row) => collect($row));
+        $result = $this->service->validateRows($collection, $coordination);
+
+        $this->assertSame('reject', $result[0]['action']);
+        $this->assertTrue(
+            collect($result[0]['errors'])->contains(fn ($e) => str_contains($e, 'otro programa'))
+        );
     }
 }

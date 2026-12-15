@@ -11,6 +11,7 @@ use App\Models\ProgramUnit;
 use App\Models\Role;
 use App\Models\User;
 use App\Policies\UserPolicy;
+use App\Rules\CoordinatorOwnProgramUnit;
 use App\Services\PasswordPolicy;
 use App\Services\PendingWorkChecker;
 use App\Services\TeacherImport\TeacherImportService;
@@ -92,7 +93,14 @@ class UserForm extends Component
             $this->employment_type = (string) $this->user->employment_type;
             $this->employment_starts_at = $this->user->employment_starts_at?->format('Y-m-d') ?? '';
             $this->employment_ends_at = $this->user->employment_ends_at?->format('Y-m-d') ?? '';
+        } elseif (auth()->user()->isRestrictedToOwnProgramUnit()) {
+            $this->program_unit_id = auth()->user()->program_unit_id;
         }
+    }
+
+    public function coordinatorHasNoProgramUnit(): bool
+    {
+        return auth()->user()->isRestrictedToOwnProgramUnit() && auth()->user()->program_unit_id === null;
     }
 
     /**
@@ -194,6 +202,12 @@ class UserForm extends Component
 
         $requiresProgramInfo = $this->requiresProgramInfo();
 
+        if ($requiresProgramInfo && $this->coordinatorHasNoProgramUnit()) {
+            $this->addError('program_unit_id', 'Tu usuario no tiene un programa asignado; contacta al administrador.');
+
+            return;
+        }
+
         // Revisión de la directora, puntos 7 y 8: selectedRoles solo puede
         // contener roles que este actor gestiona (los que de verdad puede
         // marcar/desmarcar) o roles que el usuario ya tenía fuera de ese
@@ -226,7 +240,7 @@ class UserForm extends Component
             ],
             'selectedRoles.*' => ['exists:roles,name'],
             'document_type' => [$requiresProgramInfo ? 'required' : 'nullable', Rule::in(TeacherImportService::DOCUMENT_TYPES)],
-            'program_unit_id' => [$requiresProgramInfo ? 'required' : 'nullable', 'exists:program_units,id'],
+            'program_unit_id' => [$requiresProgramInfo ? 'required' : 'nullable', 'exists:program_units,id', new CoordinatorOwnProgramUnit(auth()->user())],
             // Siempre 'nullable', nunca 'required' aunque sea Docente/Líder:
             // "Sin definir" es un estado válido y persistente (ver
             // showsEmploymentType()), no algo que bloquear hasta llenar.
@@ -318,10 +332,12 @@ class UserForm extends Component
     {
         return view('livewire.admin.users.user-form', [
             'roles' => $this->assignableRoles(),
-            'programUnits' => ProgramUnit::where('is_active', true)
-                ->orWhere('id', $this->program_unit_id)
-                ->orderByAccentInsensitive('name')
-                ->get(),
+            'programUnits' => auth()->user()->isRestrictedToOwnProgramUnit()
+                ? ProgramUnit::where('id', auth()->user()->program_unit_id)->get()
+                : ProgramUnit::where('is_active', true)
+                    ->orWhere('id', $this->program_unit_id)
+                    ->orderByAccentInsensitive('name')
+                    ->get(),
             'documentTypeOptions' => collect(TeacherImportService::DOCUMENT_TYPES)
                 ->mapWithKeys(fn (string $code) => [$code => DocumentType::from($code)->label()]),
             'employmentTypeOptions' => collect(EmploymentType::cases())

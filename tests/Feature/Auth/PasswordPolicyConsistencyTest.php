@@ -73,8 +73,8 @@ class PasswordPolicyConsistencyTest extends TestCase
         // Coordinación, no Administrador: desde la revisión de la
         // directora (puntos 7 y 8), crear un Docente es exclusivo de
         // Coordinación (ver UserPolicy::managedRoleNames()).
-        $coordination = $this->userWithRole(RoleName::Coordination);
         $programUnit = ProgramUnit::factory()->create();
+        $coordination = $this->userWithRole(RoleName::Coordination, ['program_unit_id' => $programUnit->id]);
 
         Livewire::actingAs($coordination)
             ->test(UserForm::class)

@@ -136,8 +136,8 @@ class TeacherImportWizardTest extends TestCase
     public function test_preview_shows_mixed_valid_and_invalid_rows_without_writing_to_the_database(): void
     {
         $coordination = $this->userWithRole(RoleName::Coordination);
-        ProgramUnit::factory()->create(['name' => 'Ingeniería de Sistemas']);
-
+        $programUnit = ProgramUnit::factory()->create(['name' => 'Ingeniería de Sistemas']);
+        $coordination->update(['program_unit_id' => $programUnit->id]);
         $file = $this->csv([
             ['CC', '1', 'Docente Válido', 'valido@uts.edu.co', 'Ingeniería de Sistemas', 'Docente', 'Activo'],
             ['CC', '2', 'Docente Programa Malo', 'invalido@uts.edu.co', 'Programa Que No Existe', 'Docente', 'Activo'],
@@ -167,8 +167,8 @@ class TeacherImportWizardTest extends TestCase
     public function test_confirming_the_import_requires_confirmation(): void
     {
         $coordination = $this->userWithRole(RoleName::Coordination);
-        ProgramUnit::factory()->create(['name' => 'Ingeniería de Sistemas']);
-
+        $programUnit = ProgramUnit::factory()->create(['name' => 'Ingeniería de Sistemas']);
+        $coordination->update(['program_unit_id' => $programUnit->id]);
         $file = $this->csv([
             ['CC', '1', 'Docente Válido', 'valido@uts.edu.co', 'Ingeniería de Sistemas', 'Docente', 'Activo'],
         ]);
@@ -190,8 +190,8 @@ class TeacherImportWizardTest extends TestCase
         Notification::fake();
 
         $coordination = $this->userWithRole(RoleName::Coordination);
-        ProgramUnit::factory()->create(['name' => 'Ingeniería de Sistemas']);
-
+        $programUnit = ProgramUnit::factory()->create(['name' => 'Ingeniería de Sistemas']);
+        $coordination->update(['program_unit_id' => $programUnit->id]);
         $file = $this->csv([
             ['CC', '1', 'Docente Válido', 'valido@uts.edu.co', 'Ingeniería de Sistemas', 'Docente', 'Activo'],
             ['CC', '2', 'Docente Programa Malo', 'invalido@uts.edu.co', 'Programa Que No Existe', 'Docente', 'Activo'],
@@ -228,8 +228,8 @@ class TeacherImportWizardTest extends TestCase
         Notification::fake();
 
         $coordination = $this->userWithRole(RoleName::Coordination);
-        ProgramUnit::factory()->create(['name' => 'Ingeniería de Sistemas']);
-
+        $programUnit = ProgramUnit::factory()->create(['name' => 'Ingeniería de Sistemas']);
+        $coordination->update(['program_unit_id' => $programUnit->id]);
         $file = $this->csvWithEmploymentType([
             ['CC', '1', 'Docente Con Vinculación', 'convinculacion@uts.edu.co', 'Ingeniería de Sistemas', 'Docente', 'Activo', 'Medio tiempo 11M'],
         ]);
@@ -248,8 +248,8 @@ class TeacherImportWizardTest extends TestCase
     public function test_an_invalid_employment_type_is_rejected_with_a_clear_message(): void
     {
         $coordination = $this->userWithRole(RoleName::Coordination);
-        ProgramUnit::factory()->create(['name' => 'Ingeniería de Sistemas']);
-
+        $programUnit = ProgramUnit::factory()->create(['name' => 'Ingeniería de Sistemas']);
+        $coordination->update(['program_unit_id' => $programUnit->id]);
         $file = $this->csvWithEmploymentType([
             ['CC', '1', 'Docente Con Vinculación Mala', 'vinculacionmala@uts.edu.co', 'Ingeniería de Sistemas', 'Docente', 'Activo', 'Cuarto de tiempo'],
         ]);
@@ -273,7 +273,8 @@ class TeacherImportWizardTest extends TestCase
     public function test_leaving_employment_type_blank_on_an_update_never_erases_the_existing_value(): void
     {
         $coordination = $this->userWithRole(RoleName::Coordination);
-        ProgramUnit::factory()->create(['name' => 'Ingeniería de Sistemas']);
+        $programUnit = ProgramUnit::factory()->create(['name' => 'Ingeniería de Sistemas']);
+        $coordination->update(['program_unit_id' => $programUnit->id]);
         $existing = User::factory()->create([
             'document_number' => '1',
             'name' => 'Docente Ya Vinculado',
@@ -311,6 +312,7 @@ class TeacherImportWizardTest extends TestCase
 
         $coordination = $this->userWithRole(RoleName::Coordination);
         $programUnit = ProgramUnit::factory()->create(['name' => 'Ingeniería de Sistemas']);
+        $coordination->update(['program_unit_id' => $programUnit->id]);
         $period = AcademicPeriod::factory()->create(['name' => '2026-1']);
 
         $file = $this->csvWithLeadership([
@@ -347,7 +349,8 @@ class TeacherImportWizardTest extends TestCase
         Notification::fake();
 
         $coordination = $this->userWithRole(RoleName::Coordination);
-        ProgramUnit::factory()->create(['name' => 'Ingeniería de Sistemas']);
+        $programUnit = ProgramUnit::factory()->create(['name' => 'Ingeniería de Sistemas']);
+        $coordination->update(['program_unit_id' => $programUnit->id]);
         AcademicPeriod::factory()->create(['name' => '2026-1']);
 
         $file = $this->csvWithLeadership([
@@ -377,7 +380,8 @@ class TeacherImportWizardTest extends TestCase
     public function test_an_incomplete_leader_row_is_rejected_with_its_message(): void
     {
         $coordination = $this->userWithRole(RoleName::Coordination);
-        ProgramUnit::factory()->create(['name' => 'Ingeniería de Sistemas']);
+        $programUnit = ProgramUnit::factory()->create(['name' => 'Ingeniería de Sistemas']);
+        $coordination->update(['program_unit_id' => $programUnit->id]);
         AcademicPeriod::factory()->create(['name' => '2026-1']);
 
         $file = $this->csvWithLeadership([
@@ -404,7 +408,8 @@ class TeacherImportWizardTest extends TestCase
         Notification::fake();
 
         $coordination = $this->userWithRole(RoleName::Coordination);
-        ProgramUnit::factory()->create(['name' => 'Ingeniería de Sistemas']);
+        $programUnit = ProgramUnit::factory()->create(['name' => 'Ingeniería de Sistemas']);
+        $coordination->update(['program_unit_id' => $programUnit->id]);
         AcademicPeriod::factory()->create(['name' => '2026-1']);
 
         $file = $this->csvWithLeadership([
@@ -445,8 +450,8 @@ class TeacherImportWizardTest extends TestCase
         Notification::fake();
 
         $coordination = $this->userWithRole(RoleName::Coordination);
-        ProgramUnit::factory()->create(['name' => 'Ingeniería de Sistemas']);
-
+        $programUnit = ProgramUnit::factory()->create(['name' => 'Ingeniería de Sistemas']);
+        $coordination->update(['program_unit_id' => $programUnit->id]);
         $file = $this->csvWithLeadership([
             ['CC', '1', 'Docente 4M', 'cuatromeses@uts.edu.co', 'Ingeniería de Sistemas', 'Docente', 'Activo', 'Tiempo completo 4M', '2026-02-01', '2026-05-30', '', '', '', ''],
         ]);
@@ -470,6 +475,7 @@ class TeacherImportWizardTest extends TestCase
 
         $coordination = $this->userWithRole(RoleName::Coordination);
         $programUnit = ProgramUnit::factory()->create(['name' => 'Ingeniería de Sistemas']);
+        $coordination->update(['program_unit_id' => $programUnit->id]);
         $existing = User::factory()->create([
             'document_number' => '1',
             'name' => 'Nombre Viejo',
@@ -511,8 +517,8 @@ class TeacherImportWizardTest extends TestCase
         Notification::fake();
 
         $coordination = $this->userWithRole(RoleName::Coordination);
-        ProgramUnit::factory()->create(['name' => 'Ingeniería de Sistemas']);
-
+        $programUnit = ProgramUnit::factory()->create(['name' => 'Ingeniería de Sistemas']);
+        $coordination->update(['program_unit_id' => $programUnit->id]);
         $file = fn () => $this->csv([
             ['CC', '1', 'Ana María Pérez', 'ana.perez@uts.edu.co', 'Ingeniería de Sistemas', 'Docente', 'Activo'],
         ]);
@@ -551,8 +557,8 @@ class TeacherImportWizardTest extends TestCase
         Notification::fake();
 
         $coordination = $this->userWithRole(RoleName::Coordination);
-        ProgramUnit::factory()->create(['name' => 'Ingeniería de Sistemas']);
-
+        $programUnit = ProgramUnit::factory()->create(['name' => 'Ingeniería de Sistemas']);
+        $coordination->update(['program_unit_id' => $programUnit->id]);
         $file = $this->csv([
             ['CC', '1', 'Docente Válido', 'valido@uts.edu.co', 'Ingeniería de Sistemas', 'Docente', 'Activo'],
             ['CC', '2', 'Docente Programa Malo', 'invalido@uts.edu.co', 'Programa Que No Existe', 'Docente', 'Activo'],
@@ -596,7 +602,8 @@ class TeacherImportWizardTest extends TestCase
     public function test_the_confirm_button_disables_itself_and_shows_a_loading_state_while_importing(): void
     {
         $coordination = $this->userWithRole(RoleName::Coordination);
-        ProgramUnit::factory()->create(['name' => 'Ingeniería de Sistemas']);
+        $programUnit = ProgramUnit::factory()->create(['name' => 'Ingeniería de Sistemas']);
+        $coordination->update(['program_unit_id' => $programUnit->id]);
         $file = $this->csv([
             ['CC', '1', 'Docente Válido', 'valido@uts.edu.co', 'Ingeniería de Sistemas', 'Docente', 'Activo'],
         ]);
@@ -649,7 +656,7 @@ class TeacherImportWizardTest extends TestCase
 
         $coordination = $this->userWithRole(RoleName::Coordination);
         $programUnit = ProgramUnit::factory()->create(['name' => 'Ingeniería de Sistemas']);
-
+        $coordination->update(['program_unit_id' => $programUnit->id]);
         $existing = User::factory()->create([
             'name' => 'Docente Existente',
             'document_number' => '999',
@@ -749,8 +756,8 @@ class TeacherImportWizardTest extends TestCase
         Config::set('queue.default', 'database');
 
         $coordination = $this->userWithRole(RoleName::Coordination);
-        ProgramUnit::factory()->create(['name' => 'Ingeniería de Sistemas']);
-
+        $programUnit = ProgramUnit::factory()->create(['name' => 'Ingeniería de Sistemas']);
+        $coordination->update(['program_unit_id' => $programUnit->id]);
         $file = $this->csv([
             ['CC', '1', 'Docente Nuevo', 'docente.nuevo@uts.edu.co', 'Ingeniería de Sistemas', 'Docente', 'Activo'],
         ]);
@@ -794,8 +801,8 @@ class TeacherImportWizardTest extends TestCase
     public function test_a_file_with_a_notice_row_above_the_headers_is_read_correctly(): void
     {
         $coordination = $this->userWithRole(RoleName::Coordination);
-        ProgramUnit::factory()->create(['name' => 'Ingeniería de Sistemas']);
-
+        $programUnit = ProgramUnit::factory()->create(['name' => 'Ingeniería de Sistemas']);
+        $coordination->update(['program_unit_id' => $programUnit->id]);
         $file = $this->csvWithNoticeRow([
             ['CC', '1', 'Docente Con Aviso', 'con.aviso@uts.edu.co', 'Ingeniería de Sistemas', 'Docente', 'Activo'],
         ]);
@@ -825,8 +832,8 @@ class TeacherImportWizardTest extends TestCase
     public function test_the_notice_row_is_never_imported_as_data(): void
     {
         $coordination = $this->userWithRole(RoleName::Coordination);
-        ProgramUnit::factory()->create(['name' => 'Ingeniería de Sistemas']);
-
+        $programUnit = ProgramUnit::factory()->create(['name' => 'Ingeniería de Sistemas']);
+        $coordination->update(['program_unit_id' => $programUnit->id]);
         $file = $this->csvWithNoticeRow([
             ['CC', '1', 'Docente De Prueba', 'prueba@uts.edu.co', 'Ingeniería de Sistemas', 'Docente', 'Activo'],
         ]);
@@ -882,7 +889,7 @@ class TeacherImportWizardTest extends TestCase
     {
         $coordination = $this->userWithRole(RoleName::Coordination);
         $programUnit = ProgramUnit::factory()->create(['name' => 'Ingeniería de Sistemas']);
-
+        $coordination->update(['program_unit_id' => $programUnit->id]);
         $response = $this->actingAs($coordination)->get('/admin/users/import/template');
         $tmpPath = tempnam(sys_get_temp_dir(), 'plantilla').'.xlsx';
         file_put_contents($tmpPath, $response->streamedContent());

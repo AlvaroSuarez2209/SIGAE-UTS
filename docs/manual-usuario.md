@@ -60,6 +60,17 @@ Coordinación, exclusivamente el Administrador puede:
 Administra la configuración académica del periodo y consolida el
 seguimiento. Desde el menú puede acceder a:
 
+Cada cuenta de Coordinación queda limitada a su propio programa de
+adscripción (el mismo campo "programa de adscripción" de su perfil,
+solo editable por un Administrador): en Líderes, Distribución y
+Usuarios (incluida la importación masiva), el selector de programa
+solo le muestra el suyo, ya preseleccionado, y guardar con cualquier
+otro programa se rechaza aunque se fuerce desde fuera del formulario.
+Si tu cuenta de Coordinación no tiene ningún programa asignado, estas
+pantallas muestran un aviso y no permiten crear nada hasta que un
+Administrador te asigne uno. El Administrador no tiene esta
+limitación: siempre puede elegir cualquier programa.
+
 - **Periodos**: crear periodos académicos y avanzar su estado
   (Planeación → Activo → Cerrado → Archivado). Las fechas de un periodo
   solo se pueden editar mientras está en planeación. Cerrar un periodo

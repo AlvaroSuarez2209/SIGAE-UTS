@@ -98,10 +98,11 @@ class CoordinationUserManagementTest extends TestCase
 
     public function test_coordination_cannot_escalate_an_existing_user_to_coordination(): void
     {
-        $coordination = $this->userWithRole(RoleName::Coordination);
+        $programUnit = ProgramUnit::factory()->create();
+        $coordination = $this->userWithRole(RoleName::Coordination, ['program_unit_id' => $programUnit->id]);
         $teacher = $this->userWithRole(RoleName::Teacher, [
             'document_type' => 'CC',
-            'program_unit_id' => ProgramUnit::factory()->create()->id,
+            'program_unit_id' => $programUnit->id,
         ]);
 
         Livewire::actingAs($coordination)
@@ -203,5 +204,91 @@ class CoordinationUserManagementTest extends TestCase
 
         $this->actingAs($coordination)->get('/admin/users')->assertSee('Importar docentes');
         $this->actingAs($admin)->get('/admin/users')->assertDontSee('Importar docentes');
+    }
+
+    /**
+     * Ajustes 15-dic, prompt 1: Coordinación solo ve su propio programa en
+     * el selector de "Programa de adscripción" — preseleccionado y como
+     * única opción.
+     */
+    public function test_coordination_only_sees_its_own_program_unit_when_creating_a_teacher(): void
+    {
+        $ownProgram = ProgramUnit::factory()->create(['name' => 'Ingeniería de Sistemas']);
+        $otherProgram = ProgramUnit::factory()->create(['name' => 'Ingeniería Electrónica']);
+        $coordination = $this->userWithRole(RoleName::Coordination, ['program_unit_id' => $ownProgram->id]);
+
+        $html = Livewire::actingAs($coordination)
+            ->test(UserForm::class)
+            ->set('selectedRoles', [RoleName::Teacher->value])
+            ->assertSee($ownProgram->name)
+            ->html();
+
+        $this->assertStringNotContainsString($otherProgram->name, $html);
+    }
+
+    public function test_coordination_cannot_save_a_teacher_with_another_program(): void
+    {
+        $ownProgram = ProgramUnit::factory()->create();
+        $otherProgram = ProgramUnit::factory()->create();
+        $coordination = $this->userWithRole(RoleName::Coordination, ['program_unit_id' => $ownProgram->id]);
+
+        Livewire::actingAs($coordination)
+            ->test(UserForm::class)
+            ->set('name', 'Intento Otro Programa')
+            ->set('email', 'intento.otro.programa@sigae.local')
+            ->set('password', 'Password123!')
+            ->set('selectedRoles', [RoleName::Teacher->value])
+            ->set('document_type', 'CC')
+            ->set('program_unit_id', $otherProgram->id)
+            ->call('save')
+            ->assertHasErrors('program_unit_id');
+
+        $this->assertDatabaseMissing('users', ['email' => 'intento.otro.programa@sigae.local']);
+    }
+
+    public function test_administrator_can_still_choose_any_program_in_the_user_form(): void
+    {
+        $admin = $this->userWithRole(RoleName::Administrator);
+        $programA = ProgramUnit::factory()->create(['name' => 'Programa A']);
+        $programB = ProgramUnit::factory()->create(['name' => 'Programa B']);
+
+        $html = Livewire::actingAs($admin)
+            ->test(UserForm::class)
+            ->set('selectedRoles', [RoleName::Teacher->value])
+            ->html();
+
+        $this->assertStringContainsString($programA->name, $html);
+        $this->assertStringContainsString($programB->name, $html);
+    }
+
+    public function test_coordination_without_a_program_unit_is_blocked_from_creating_a_teacher(): void
+    {
+        $coordination = $this->userWithRole(RoleName::Coordination, ['program_unit_id' => null]);
+
+        Livewire::actingAs($coordination)
+            ->test(UserForm::class)
+            ->set('selectedRoles', [RoleName::Teacher->value])
+            ->assertSee('Tu usuario no tiene un programa asignado; contacta al administrador.')
+            ->set('name', 'Intento Sin Programa')
+            ->set('email', 'intento.sin.programa@sigae.local')
+            ->set('password', 'Password123!')
+            ->set('document_type', 'CC')
+            ->call('save')
+            ->assertHasErrors('program_unit_id');
+
+        $this->assertDatabaseMissing('users', ['email' => 'intento.sin.programa@sigae.local']);
+    }
+
+    public function test_coordination_cannot_edit_a_teacher_from_another_program(): void
+    {
+        $ownProgram = ProgramUnit::factory()->create();
+        $otherProgram = ProgramUnit::factory()->create();
+        $coordination = $this->userWithRole(RoleName::Coordination, ['program_unit_id' => $ownProgram->id]);
+        $teacher = $this->userWithRole(RoleName::Teacher, [
+            'document_type' => 'CC',
+            'program_unit_id' => $otherProgram->id,
+        ]);
+
+        $this->actingAs($coordination)->get("/admin/users/{$teacher->id}/edit")->assertForbidden();
     }
 }

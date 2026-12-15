@@ -10,6 +10,15 @@
         </div>
     @endif
 
+    @if ($this->coordinatorHasNoProgramUnit())
+        <div class="card space-y-4 p-6">
+            <div class="flex items-center gap-2 rounded-md bg-status-error-subtle p-4 text-sm text-status-error">
+                <x-icon name="alert-circle" class="h-4 w-4 shrink-0" />
+                Tu usuario no tiene un programa asignado; contacta al administrador.
+            </div>
+            <a href="{{ $this->distributionIndexUrl() }}" class="btn-text text-text-secondary">Volver</a>
+        </div>
+    @else
     <form wire:submit="save" class="card space-y-4 p-6">
         <div>
             <label class="field-label">Docente</label>
@@ -44,12 +53,16 @@
 
         <div>
             <label class="field-label">Programa / Unidad académica</label>
-            <select wire:model="program_unit_id" class="field-input" @if ($periodLocked) disabled @endif>
-                <option value="">Selecciona un programa</option>
-                @foreach ($programUnits as $unit)
-                    <option value="{{ $unit->id }}">{{ $unit->name }}</option>
-                @endforeach
-            </select>
+            @if (auth()->user()->isRestrictedToOwnProgramUnit())
+                <input type="text" class="field-input" value="{{ $programUnits->first()?->name }}" disabled readonly>
+            @else
+                <select wire:model="program_unit_id" class="field-input" @if ($periodLocked) disabled @endif>
+                    <option value="">Selecciona un programa</option>
+                    @foreach ($programUnits as $unit)
+                        <option value="{{ $unit->id }}">{{ $unit->name }}</option>
+                    @endforeach
+                </select>
+            @endif
             @error('program_unit_id') <p class="field-error">{{ $message }}</p> @enderror
         </div>
 
@@ -96,6 +109,7 @@
             </a>
         </div>
     </form>
+    @endif
 
     @if ($user_id && $academic_period_id)
         {{--
