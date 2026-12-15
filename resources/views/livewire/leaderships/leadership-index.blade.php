@@ -6,6 +6,8 @@
         </a>
     </div>
 
+    <x-setup-step-notice route="leaderships.index" />
+
     <p class="section-subtitle">
         Un líder puede tener autoridad sobre todo un programa o solo sobre actividades específicas, con fecha de inicio y fin definidas.
     </p>

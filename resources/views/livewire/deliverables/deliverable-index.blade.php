@@ -6,6 +6,8 @@
         </a>
     </div>
 
+    <x-setup-step-notice route="deliverables.index" />
+
     <p class="section-subtitle">
         Un entregable puede estar ligado a una actividad de la distribución o ser un compromiso transversal, sin depender de ninguna actividad.
     </p>

@@ -6,6 +6,8 @@
         </button>
     </div>
 
+    <x-setup-step-notice route="catalogs.program-units" />
+
     <x-flash-message />
 
     <div class="mb-4 flex flex-wrap gap-4">

@@ -6,6 +6,8 @@
         </button>
     </div>
 
+    <x-setup-step-notice route="catalogs.cross-cutting-commitments" />
+
     <x-flash-message />
 
     <p class="section-subtitle">

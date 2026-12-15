@@ -6,6 +6,8 @@
         </a>
     </div>
 
+    <x-setup-step-notice route="deliverable-templates.index" />
+
     <p class="section-subtitle">
         Una plantilla es una configuración reutilizable (reglas, tipos de evidencia, criterios) que puedes usar como punto
         de partida al crear varios entregables concretos con fechas distintas.

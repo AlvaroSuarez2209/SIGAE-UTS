@@ -6,6 +6,8 @@
         </button>
     </div>
 
+    <x-setup-step-notice route="periods.index" />
+
     <div class="table-shell">
         <table class="min-w-full divide-y divide-border-subtle">
             <thead>

@@ -133,7 +133,10 @@
                         <p class="px-2 text-xs font-semibold uppercase tracking-wide text-text-secondary">{{ $group['title'] }}</p>
                         <div class="mt-2 space-y-1">
                             @foreach ($group['links'] as $link)
-                                @php $active = request()->routeIs($link['route'].'*'); @endphp
+                                @php
+                                    $active = request()->routeIs($link['route'].'*');
+                                    $setupOrder = \App\Services\SetupSteps::order($link['route']);
+                                @endphp
                                 <a
                                     href="{{ route($link['route']) }}"
                                     @class([
@@ -144,6 +147,12 @@
                                 >
                                     <x-icon :name="$link['icon']" class="h-5 w-5 shrink-0" />
                                     {{ $link['label'] }}
+                                    @if ($setupOrder)
+                                        <span
+                                            class="ml-auto flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-brand-primary-subtle text-xs font-semibold text-brand-primary"
+                                            aria-label="Paso {{ $setupOrder }}"
+                                        >{{ $setupOrder }}</span>
+                                    @endif
                                 </a>
                             @endforeach
                         </div>
@@ -188,7 +197,10 @@
                             <p class="px-2 text-xs font-semibold uppercase tracking-wide text-text-secondary">{{ $group['title'] }}</p>
                             <div class="mt-2 space-y-1">
                                 @foreach ($group['links'] as $link)
-                                    @php $active = request()->routeIs($link['route'].'*'); @endphp
+                                    @php
+                                        $active = request()->routeIs($link['route'].'*');
+                                        $setupOrder = \App\Services\SetupSteps::order($link['route']);
+                                    @endphp
                                     <a
                                         href="{{ route($link['route']) }}"
                                         @class([
@@ -199,6 +211,12 @@
                                     >
                                         <x-icon :name="$link['icon']" class="h-5 w-5 shrink-0" />
                                         {{ $link['label'] }}
+                                        @if ($setupOrder)
+                                            <span
+                                                class="ml-auto flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-brand-primary-subtle text-xs font-semibold text-brand-primary"
+                                                aria-label="Paso {{ $setupOrder }}"
+                                            >{{ $setupOrder }}</span>
+                                        @endif
                                     </a>
                                 @endforeach
                             </div>

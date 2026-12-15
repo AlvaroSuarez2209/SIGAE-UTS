@@ -18,6 +18,8 @@
         </div>
     </div>
 
+    <x-setup-step-notice route="admin.users.index" />
+
     <div class="mb-4 flex flex-wrap gap-4">
         <x-search-input
             wire:model.live.debounce.300ms="search"

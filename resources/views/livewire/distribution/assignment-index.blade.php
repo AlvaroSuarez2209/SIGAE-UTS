@@ -6,6 +6,8 @@
         </a>
     </div>
 
+    <x-setup-step-notice route="distribution.index" />
+
     <p class="section-subtitle">
         Las horas asignadas son solo información de dedicación docente: no determinan ni generan automáticamente la cantidad de entregables.
     </p>
