@@ -162,4 +162,65 @@ class SetupStepsTest extends TestCase
         $withPeriod = $this->actingAs($admin)->get(route('deliverables.index'))->getContent();
         $this->assertStringNotContainsString('de la configuración inicial', $withPeriod);
     }
+
+    /**
+     * Ajuste del 15 de diciembre: el menú debe leerse 1, 2, 3... de arriba
+     * hacia abajo. Esto exige que SetupSteps::orderedRoutes() en sí misma
+     * sea 1..N sin huecos ni repetidos (si esto falla, ningún orden visual
+     * del menú podría ser ascendente).
+     */
+    public function test_the_order_sequence_is_ascending_from_one_without_gaps_or_duplicates(): void
+    {
+        $orders = array_values(\App\Services\SetupSteps::orderedRoutes());
+        sort($orders);
+
+        $this->assertSame(range(1, count($orders)), $orders);
+    }
+
+    /**
+     * Coordinación ve menos secciones que Administrador (no ve Auditoría ni
+     * Identidad institucional, que no están numeradas de todos modos), pero
+     * las 11 pantallas numeradas son las mismas para ambos roles — por eso
+     * la numeración visible para Coordinación también debe ser 1..11
+     * consecutiva, en el mismo orden relativo que para Administrador.
+     */
+    public function test_coordination_sees_the_same_consecutive_numbering_as_administrator(): void
+    {
+        $admin = $this->userWithRole(RoleName::Administrator);
+        $coordination = $this->userWithRole(RoleName::Coordination);
+
+        $adminOrder = $this->extractBadgeSequence($this->actingAs($admin)->get('/dashboard')->getContent());
+        $coordinationOrder = $this->extractBadgeSequence($this->actingAs($coordination)->get('/dashboard')->getContent());
+
+        $this->assertSame(range(1, 11), $adminOrder);
+        $this->assertSame(range(1, 11), $coordinationOrder);
+    }
+
+    /**
+     * No basta con que exista una insignia "Paso N" por pantalla: deben
+     * aparecer en ESE orden al recorrer el menú de arriba hacia abajo.
+     */
+    public function test_the_menu_renders_the_numbered_items_in_ascending_numeric_order(): void
+    {
+        $admin = $this->userWithRole(RoleName::Administrator);
+
+        $html = $this->actingAs($admin)->get('/dashboard')->getContent();
+
+        $this->assertSame(range(1, 11), $this->extractBadgeSequence($html));
+    }
+
+    /**
+     * @return list<int>
+     */
+    private function extractBadgeSequence(string $html): array
+    {
+        preg_match_all('/aria-label="Paso (\d+)"/', $html, $matches);
+
+        // El layout repite el mismo menú en el sidebar de escritorio y en
+        // el drawer móvil: la secuencia completa es 1..11 dos veces.
+        $all = array_map('intval', $matches[1]);
+        $half = intdiv(count($all), 2);
+
+        return array_slice($all, 0, $half);
+    }
 }

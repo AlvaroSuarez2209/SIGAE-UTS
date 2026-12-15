@@ -25,12 +25,22 @@ use App\Models\User;
  * | 3 | Subcomponentes | Componentes (`subcomponents.component_id`, no nulo) |
  * | 4 | Actividades | Componentes (`activities.component_id`, no nulo) |
  * | 5 | Compromisos transversales | — |
- * | 6 | Periodos | — |
- * | 7 | Usuarios | — (programa de adscripción es opcional: `users.program_unit_id` nulo) |
+ * | 6 | Usuarios | — (programa de adscripción es opcional: `users.program_unit_id` nulo) |
+ * | 7 | Periodos | — |
  * | 8 | Asignaciones (Distribución) | Periodos, Actividades, Programas, Usuarios docentes (`teacher_assignments`: ninguna de esas 4 columnas es nula) |
  * | 9 | Liderazgos | Periodos, Programas, Usuarios líderes (`leaderships`: actividad sí es opcional) |
  * | 10 | Plantillas de entregables | — |
  * | 11 | Entregables | Periodos (`deliverables.academic_period_id`, no nulo; actividad o compromiso transversal es una elección, no un requisito fijo) |
+ *
+ * El orden de la insignia coincide con el orden visual del menú lateral
+ * (ajuste del 15 de diciembre: antes el número era ascendente dentro de
+ * cada sección del menú por separado, pero el menú no leía 1, 2, 3... de
+ * arriba hacia abajo porque las secciones —Catálogos, Administración,
+ * Gestión académica— no estaban en el orden que la numeración exige).
+ * Por eso Usuarios (necesaria para Asignaciones y Liderazgos más abajo
+ * en el menú) va en el número 6 y Periodos en el 7, aunque viven en
+ * secciones distintas del menú (Administración y Gestión académica):
+ * ver resources/views/layouts/app.blade.php, $navGroups.
  *
  * Pantallas de uso diario (Mi panel, Mis entregables, Revisión, Reportes),
  * de solo lectura (Vista jerárquica) o sin dependencias que valga la pena
@@ -72,13 +82,13 @@ class SetupSteps
                 'order' => 5,
                 'label' => 'Compromisos transversales',
             ],
-            'periods.index' => [
-                'order' => 6,
-                'label' => 'Periodos',
-            ],
             'admin.users.index' => [
-                'order' => 7,
+                'order' => 6,
                 'label' => 'Usuarios',
+            ],
+            'periods.index' => [
+                'order' => 7,
+                'label' => 'Periodos',
             ],
             'distribution.index' => [
                 'order' => 8,

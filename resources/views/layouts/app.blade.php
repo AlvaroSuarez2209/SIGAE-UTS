@@ -55,34 +55,25 @@
                     $isLeader ? ['route' => 'my-leadership.index', 'label' => 'Mi ámbito', 'icon' => 'shield-check'] : null,
                 ])->filter(),
             ],
-            $isCoordination ? [
-                'title' => 'Gestión académica',
-                'links' => collect([
-                    ['route' => 'periods.index', 'label' => 'Periodos', 'icon' => 'clock'],
-                    ['route' => 'distribution.index', 'label' => 'Distribución', 'icon' => 'link'],
-                    ['route' => 'leaderships.index', 'label' => 'Líderes', 'icon' => 'shield-check'],
-                    ['route' => 'deliverables.index', 'label' => 'Entregables', 'icon' => 'paperclip'],
-                    ['route' => 'deliverable-templates.index', 'label' => 'Plantillas de entregables', 'icon' => 'document'],
-                ]),
-            ] : null,
+            // Ajuste del 15 de diciembre (numeración ascendente del menú):
+            // Catálogos, Administración y Gestión académica quedan en este
+            // orden —antes era Gestión académica, Catálogos, Informes,
+            // Administración— porque es el único orden de secciones que
+            // deja los números de App\Services\SetupSteps leyéndose 1, 2,
+            // 3... de arriba hacia abajo sin partir ninguna sección:
+            // Asignaciones y Liderazgos (Gestión académica) necesitan que
+            // ya existan Programas/Componentes/Actividades (Catálogos) y
+            // Usuarios (Administración), así que esas dos secciones deben
+            // quedar completas antes de Gestión académica.
             $isCoordination ? [
                 'title' => 'Catálogos',
                 'links' => collect([
                     ['route' => 'catalogs.hierarchy', 'label' => 'Vista jerárquica', 'icon' => 'chart-bar'],
+                    ['route' => 'catalogs.program-units', 'label' => 'Programas', 'icon' => 'list'],
                     ['route' => 'catalogs.components', 'label' => 'Componentes', 'icon' => 'list'],
                     ['route' => 'catalogs.subcomponents', 'label' => 'Subcomponentes', 'icon' => 'list'],
                     ['route' => 'catalogs.activities', 'label' => 'Actividades', 'icon' => 'list'],
-                    ['route' => 'catalogs.program-units', 'label' => 'Programas', 'icon' => 'list'],
                     ['route' => 'catalogs.cross-cutting-commitments', 'label' => 'Compromisos transversales', 'icon' => 'list'],
-                ]),
-            ] : null,
-            $canSeeReports ? [
-                'title' => 'Informes',
-                'links' => collect([
-                    ['route' => 'reports.teacher', 'label' => 'Individual por docente', 'icon' => 'chart-bar'],
-                    ['route' => 'reports.activity', 'label' => 'Por actividad', 'icon' => 'chart-bar'],
-                    ['route' => 'reports.cross-cutting', 'label' => 'Compromisos transversales', 'icon' => 'chart-bar'],
-                    ['route' => 'reports.consolidated', 'label' => 'Consolidado por periodo', 'icon' => 'chart-bar'],
                 ]),
             ] : null,
             ($isAdmin || $canSeeAudit || $isCoordination) ? [
@@ -102,6 +93,25 @@
                     $canSeeAudit ? ['route' => 'admin.audit-logs.index', 'label' => 'Auditoría', 'icon' => 'shield-check'] : null,
                     $isAdmin ? ['route' => 'admin.settings.institution', 'label' => 'Identidad institucional', 'icon' => 'pencil'] : null,
                 ])->filter(),
+            ] : null,
+            $isCoordination ? [
+                'title' => 'Gestión académica',
+                'links' => collect([
+                    ['route' => 'periods.index', 'label' => 'Periodos', 'icon' => 'clock'],
+                    ['route' => 'distribution.index', 'label' => 'Distribución', 'icon' => 'link'],
+                    ['route' => 'leaderships.index', 'label' => 'Líderes', 'icon' => 'shield-check'],
+                    ['route' => 'deliverable-templates.index', 'label' => 'Plantillas de entregables', 'icon' => 'document'],
+                    ['route' => 'deliverables.index', 'label' => 'Entregables', 'icon' => 'paperclip'],
+                ]),
+            ] : null,
+            $canSeeReports ? [
+                'title' => 'Informes',
+                'links' => collect([
+                    ['route' => 'reports.teacher', 'label' => 'Individual por docente', 'icon' => 'chart-bar'],
+                    ['route' => 'reports.activity', 'label' => 'Por actividad', 'icon' => 'chart-bar'],
+                    ['route' => 'reports.cross-cutting', 'label' => 'Compromisos transversales', 'icon' => 'chart-bar'],
+                    ['route' => 'reports.consolidated', 'label' => 'Consolidado por periodo', 'icon' => 'chart-bar'],
+                ]),
             ] : null,
         ])->filter();
     @endphp

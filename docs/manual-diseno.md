@@ -288,8 +288,14 @@ de forma consistente en los 10 módulos funcionales:
       así que una celda de una sola línea junto a una de dos líneas
       queda alineada sin CSS adicional.
 - **Sidebar de navegación** (`layouts/app.blade.php`) — agrupado por rol
-  (Seguimiento, Gestión académica, Catálogos, Informes, Administración),
-  colapsable a un panel lateral en móvil mediante Alpine
+  (Seguimiento, Catálogos, Administración, Gestión académica, Informes).
+  Este orden de secciones no es arbitrario: ajuste del 15 de diciembre,
+  las insignias de orden de `App\Services\SetupSteps` (ver más abajo)
+  deben leerse 1, 2, 3... de arriba hacia abajo en el menú sin partir
+  ninguna sección, y Asignaciones/Liderazgos (Gestión académica)
+  dependen de que Catálogos y Usuarios (Administración) ya estén
+  completos, así que esas dos secciones van antes. Colapsable a un
+  panel lateral en móvil mediante Alpine
   (`x-data="{ mobileOpen: false }"`), en vez de menús desplegables
   horizontales. Ancho fijo (`w-72 shrink-0`, nunca se encoge) frente al
   área de contenido (`flex-1 min-w-0`) — el `min-w-0` en `<main>` es el

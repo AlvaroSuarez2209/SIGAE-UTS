@@ -22,18 +22,21 @@ necesitas corregir alguno, debe hacerlo un Administrador desde
 **Orden de configuración inicial** (ajuste del 15 de diciembre): en el
 menú lateral, Administrador y Coordinación ven una insignia numerada
 junto a cada pantalla de catálogos y gestión (Programas, Componentes,
-Subcomponentes, Actividades, Compromisos transversales, Periodos,
-Usuarios, Asignaciones, Liderazgos, Plantillas de entregables y
+Subcomponentes, Actividades, Compromisos transversales, Usuarios,
+Periodos, Asignaciones, Liderazgos, Plantillas de entregables y
 Entregables) que indica el orden recomendado para configurar el sistema
 por primera vez, según lo que cada pantalla necesita que ya exista
 (por ejemplo, Subcomponentes necesita que haya al menos un Componente).
-Las pantallas de uso diario (Mi panel, Mis entregables, Revisión,
-Reportes), la Vista jerárquica (solo lectura) y Topes de horas,
-Auditoría e Identidad institucional no se numeran. Si entras a una
-pantalla numerada y todavía falta el dato previo que necesita, un
-aviso bajo el título te lo explica ("Paso N de la configuración
-inicial: primero necesitas registrar X") con un enlace directo a esa
-otra pantalla; el aviso desaparece en cuanto el dato ya existe.
+La numeración se lee de arriba hacia abajo en el menú (1, 2, 3...): las
+secciones Catálogos, Administración y Gestión académica están en ese
+orden exacto para que así sea. Las pantallas de uso diario (Mi panel,
+Mis entregables, Revisión, Reportes), la Vista jerárquica (solo
+lectura) y Topes de horas, Auditoría e Identidad institucional no se
+numeran. Si entras a una pantalla numerada y todavía falta el dato
+previo que necesita, un aviso bajo el título te lo explica ("Paso N de
+la configuración inicial: primero necesitas registrar X") con un
+enlace directo a esa otra pantalla; el aviso desaparece en cuanto el
+dato ya existe.
 
 ---
 
