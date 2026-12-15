@@ -2,11 +2,13 @@
 
 namespace App\Livewire\Catalogs;
 
+use App\Livewire\Catalogs\Concerns\CreatesCatalogRecordsInBulk;
 use App\Models\ProgramUnit;
 use App\Rules\CaseAccentInsensitiveUnique;
 use App\Services\CatalogDependencyChecker;
 use App\Services\Catalog\CatalogDeletionChecker;
 use App\Services\Catalog\CatalogDeletionService;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
@@ -16,6 +18,8 @@ use Livewire\Component;
 #[Title('Programas')]
 class ProgramUnitIndex extends Component
 {
+    use CreatesCatalogRecordsInBulk;
+
     public bool $showModal = false;
 
     public ?ProgramUnit $editing = null;
@@ -41,7 +45,7 @@ class ProgramUnitIndex extends Component
 
     public function openCreate(): void
     {
-        $this->reset(['editing', 'name', 'is_active']);
+        $this->reset(['editing', 'name', 'names', 'pendingName', 'is_active']);
         $this->resetValidation();
         $this->is_active = true;
         $this->showModal = true;
@@ -63,27 +67,60 @@ class ProgramUnitIndex extends Component
      */
     public function closeModal(): void
     {
-        $this->reset(['editing', 'name', 'is_active']);
+        $this->reset(['editing', 'name', 'names', 'pendingName', 'is_active']);
         $this->resetValidation();
         $this->showModal = false;
     }
 
     public function save(): void
     {
-        $data = $this->validate([
-            'name' => ['required', 'string', 'max:255', (new CaseAccentInsensitiveUnique('program_units'))->ignore($this->editing)],
-            'is_active' => ['boolean'],
-        ]);
-
         if ($this->editing) {
+            $data = $this->validate([
+                'name' => ['required', 'string', 'max:255', (new CaseAccentInsensitiveUnique('program_units'))->ignore($this->editing)],
+                'is_active' => ['boolean'],
+            ]);
+
             $this->editing->update($data);
             session()->flash('status', 'Programa actualizado correctamente.');
-        } else {
-            ProgramUnit::create($data);
-            session()->flash('status', 'Programa creado correctamente.');
+            $this->showModal = false;
+
+            return;
         }
 
+        $this->saveBulk();
+    }
+
+    protected function bulkTable(): string
+    {
+        return 'program_units';
+    }
+
+    protected function bulkNounPlural(): string
+    {
+        return 'programas';
+    }
+
+    private function saveBulk(): void
+    {
+        $this->resetErrorBag();
+
+        $validNames = $this->validatedBulkNames();
+
+        if ($validNames === null) {
+            return;
+        }
+
+        DB::transaction(function () use ($validNames) {
+            foreach ($validNames as $validName) {
+                ProgramUnit::create(['name' => $validName, 'is_active' => $this->is_active]);
+            }
+        });
+
+        $count = count($validNames);
+        session()->flash('status', $count === 1 ? '1 programa creado.' : "{$count} programas creados.");
+
         $this->showModal = false;
+        $this->resetBulkNameFields();
     }
 
     public function toggleActive(ProgramUnit $programUnit): void
@@ -184,6 +221,7 @@ class ProgramUnitIndex extends Component
 
         return view('livewire.catalogs.program-unit-index', [
             'programUnits' => $programUnits,
+            'namesPreview' => ($this->showModal && ! $this->editing) ? $this->namesPreview() : [],
         ]);
     }
 }

@@ -95,7 +95,7 @@
             aria-modal="true"
             aria-labelledby="subcomponent-modal-title"
         >
-            <div class="card w-full max-w-md p-6 shadow-lg">
+            <div class="card w-full {{ $editing ? 'max-w-md' : 'max-w-lg' }} max-h-[90vh] overflow-y-auto p-6 shadow-lg">
                 <h2 id="subcomponent-modal-title" class="mb-4 text-base font-semibold text-text-primary">
                     {{ $editing ? 'Editar subcomponente' : 'Nuevo subcomponente' }}
                 </h2>
@@ -103,7 +103,7 @@
                 <form wire:submit="save" class="space-y-4">
                     <div>
                         <label class="field-label">Componente</label>
-                        <select wire:model="component_id" class="field-input">
+                        <select wire:model.live="component_id" class="field-input">
                             <option value="">Selecciona un componente</option>
                             @foreach ($components as $component)
                                 <option value="{{ $component->id }}">{{ $component->name }}</option>
@@ -112,11 +112,30 @@
                         @error('component_id') <p class="field-error">{{ $message }}</p> @enderror
                     </div>
 
-                    <div>
-                        <label class="field-label">Nombre</label>
-                        <input type="text" wire:model="name" class="field-input">
-                        @error('name') <p class="field-error">{{ $message }}</p> @enderror
-                    </div>
+                    @if ($editing)
+                        <div>
+                            <label class="field-label">Nombre</label>
+                            <input type="text" wire:model="name" class="field-input">
+                            @error('name') <p class="field-error">{{ $message }}</p> @enderror
+                        </div>
+                    @else
+                        <div>
+                            <x-tag-input
+                                wire-model="names"
+                                pending-model="pendingName"
+                                label="Nombre"
+                                placeholder="Escribe un nombre y pulsa Enter o coma..."
+                                field="names"
+                            />
+
+                            <x-bulk-create-preview
+                                :rows="$namesPreview"
+                                :max="\App\Livewire\Catalogs\SubcomponentIndex::MAX_BULK_NAMES"
+                                singular="subcomponente"
+                                plural="subcomponentes"
+                            />
+                        </div>
+                    @endif
 
                     <div class="flex items-center gap-2">
                         <input type="checkbox" wire:model="is_active" id="is_active" class="field-checkbox">

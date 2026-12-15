@@ -93,17 +93,36 @@
             aria-modal="true"
             aria-labelledby="commitment-modal-title"
         >
-            <div class="card w-full max-w-md p-6 shadow-lg">
+            <div class="card w-full {{ $editing ? 'max-w-md' : 'max-w-lg' }} max-h-[90vh] overflow-y-auto p-6 shadow-lg">
                 <h2 id="commitment-modal-title" class="mb-4 text-base font-semibold text-text-primary">
                     {{ $editing ? 'Editar compromiso' : 'Nuevo compromiso' }}
                 </h2>
 
                 <form wire:submit="save" class="space-y-4">
-                    <div>
-                        <label class="field-label">Nombre</label>
-                        <input type="text" wire:model="name" class="field-input">
-                        @error('name') <p class="field-error">{{ $message }}</p> @enderror
-                    </div>
+                    @if ($editing)
+                        <div>
+                            <label class="field-label">Nombre</label>
+                            <input type="text" wire:model="name" class="field-input">
+                            @error('name') <p class="field-error">{{ $message }}</p> @enderror
+                        </div>
+                    @else
+                        <div>
+                            <x-tag-input
+                                wire-model="names"
+                                pending-model="pendingName"
+                                label="Nombre"
+                                placeholder="Escribe un nombre y pulsa Enter o coma..."
+                                field="names"
+                            />
+
+                            <x-bulk-create-preview
+                                :rows="$namesPreview"
+                                :max="\App\Livewire\Catalogs\CrossCuttingCommitmentIndex::MAX_BULK_NAMES"
+                                singular="compromiso transversal"
+                                plural="compromisos transversales"
+                            />
+                        </div>
+                    @endif
 
                     <div class="flex items-center gap-2">
                         <input type="checkbox" wire:model="is_active" id="is_active" class="field-checkbox">

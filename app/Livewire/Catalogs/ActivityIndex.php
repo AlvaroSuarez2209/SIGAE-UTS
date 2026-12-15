@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Catalogs;
 
+use App\Livewire\Catalogs\Concerns\CreatesCatalogRecordsInBulk;
 use App\Livewire\Concerns\HasStandardPagination;
 use App\Models\Activity;
 use App\Models\Component;
@@ -10,6 +11,7 @@ use App\Rules\CaseAccentInsensitiveUnique;
 use App\Services\CatalogDependencyChecker;
 use App\Services\Catalog\CatalogDeletionChecker;
 use App\Services\Catalog\CatalogDeletionService;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Layout;
@@ -21,7 +23,7 @@ use Livewire\WithPagination;
 #[Title('Actividades')]
 class ActivityIndex extends LivewireComponent
 {
-    use HasStandardPagination, WithPagination;
+    use HasStandardPagination, WithPagination, CreatesCatalogRecordsInBulk;
 
     public bool $showModal = false;
 
@@ -73,7 +75,7 @@ class ActivityIndex extends LivewireComponent
 
     public function openCreate(): void
     {
-        $this->reset(['editing', 'name', 'component_id', 'subcomponent_id', 'description', 'is_mandatory', 'is_active']);
+        $this->reset(['editing', 'name', 'names', 'pendingName', 'component_id', 'subcomponent_id', 'description', 'is_mandatory', 'is_active']);
         $this->resetValidation();
         $this->is_mandatory = true;
         $this->is_active = true;
@@ -100,44 +102,108 @@ class ActivityIndex extends LivewireComponent
      */
     public function closeModal(): void
     {
-        $this->reset(['editing', 'name', 'component_id', 'subcomponent_id', 'description', 'is_mandatory', 'is_active']);
+        $this->reset(['editing', 'name', 'names', 'pendingName', 'component_id', 'subcomponent_id', 'description', 'is_mandatory', 'is_active']);
         $this->resetValidation();
         $this->showModal = false;
     }
 
     public function save(): void
     {
-        $data = $this->validate([
-            'name' => [
-                'required', 'string', 'max:255',
-                (new CaseAccentInsensitiveUnique('activities'))
-                    ->where('component_id', $this->component_id)
-                    ->where('subcomponent_id', $this->subcomponent_id)
-                    ->ignore($this->editing),
-            ],
-            'component_id' => ['required', 'exists:components,id'],
-            'subcomponent_id' => ['nullable', Rule::exists('subcomponents', 'id')->where('component_id', $this->component_id)],
-            'description' => ['nullable', 'string', 'max:2000'],
-            'is_mandatory' => ['boolean'],
-            'is_active' => ['boolean'],
-        ]);
-
-        $data['description'] = $data['description'] ?: null;
-
         if ($this->editing) {
+            $data = $this->validate([
+                'name' => [
+                    'required', 'string', 'max:255',
+                    (new CaseAccentInsensitiveUnique('activities'))
+                        ->where('component_id', $this->component_id)
+                        ->where('subcomponent_id', $this->subcomponent_id)
+                        ->ignore($this->editing),
+                ],
+                'component_id' => ['required', 'exists:components,id'],
+                'subcomponent_id' => ['nullable', Rule::exists('subcomponents', 'id')->where('component_id', $this->component_id)],
+                'description' => ['nullable', 'string', 'max:2000'],
+                'is_mandatory' => ['boolean'],
+                'is_active' => ['boolean'],
+            ]);
+
+            $data['description'] = $data['description'] ?: null;
+
             $this->editing->update($data);
             session()->flash('status', 'Actividad actualizada correctamente.');
-        } else {
-            Activity::create($data);
-            session()->flash('status', 'Actividad creada correctamente.');
-            // Lote de ajustes "más reciente primero": la tabla ya ordena
-            // por created_at desc, pero el modal no redirige — sin esto,
-            // crear estando en la página 2 dejaba el nuevo registro
-            // (que ahora es el primero) fuera de vista.
-            $this->resetPage();
+            $this->showModal = false;
+
+            return;
         }
 
+        $this->saveBulk();
+    }
+
+    protected function bulkTable(): string
+    {
+        return 'activities';
+    }
+
+    protected function bulkNounPlural(): string
+    {
+        return 'actividades';
+    }
+
+    /**
+     * Mismo criterio que el modo de edición
+     * (CaseAccentInsensitiveUnique->where('component_id', ...)
+     * ->where('subcomponent_id', ...)): el mismo nombre SÍ puede
+     * repetirse bajo otro componente o subcomponente (ver
+     * test_activity_name_is_allowed_to_repeat_under_a_different_subcomponent),
+     * y subcomponent_id nulo (actividad sin subcomponente) también acota
+     * la búsqueda — no "cualquier subcomponente".
+     *
+     * @return array<string, mixed>
+     */
+    protected function bulkScope(): array
+    {
+        return ['component_id' => $this->component_id, 'subcomponent_id' => $this->subcomponent_id];
+    }
+
+    private function saveBulk(): void
+    {
+        $this->resetErrorBag();
+
+        // No se usa $this->validate() (que lanza y corta la ejecución)
+        // para poder reportar "Componente"/"Subcomponente" y los
+        // problemas de `names` en el mismo intento de Guardar — ver
+        // CreatesCatalogRecordsInBulk::validateWithoutThrowing().
+        $scopeOk = $this->validateWithoutThrowing([
+            'component_id' => ['required', 'exists:components,id'],
+            'subcomponent_id' => ['nullable', Rule::exists('subcomponents', 'id')->where('component_id', $this->component_id)],
+        ]);
+        $validNames = $this->validatedBulkNames();
+
+        if (! $scopeOk || $validNames === null) {
+            return;
+        }
+
+        DB::transaction(function () use ($validNames) {
+            foreach ($validNames as $validName) {
+                // La descripción no se pide en modo de creación en lote —
+                // se añade después, editando cada actividad si hace falta.
+                Activity::create([
+                    'name' => $validName,
+                    'component_id' => $this->component_id,
+                    'subcomponent_id' => $this->subcomponent_id,
+                    'description' => null,
+                    'is_mandatory' => $this->is_mandatory,
+                    'is_active' => $this->is_active,
+                ]);
+            }
+        });
+
+        $count = count($validNames);
+        session()->flash('status', $count === 1 ? '1 actividad creada.' : "{$count} actividades creadas.");
+
         $this->showModal = false;
+        $this->resetBulkNameFields();
+        // Lote de ajustes "más reciente primero" — ver el mismo comentario
+        // que antes tenía esta línea en el flujo de creación de uno solo.
+        $this->resetPage();
     }
 
     public function toggleActive(Activity $activity): void
@@ -246,6 +312,7 @@ class ActivityIndex extends LivewireComponent
 
         return view('livewire.catalogs.activity-index', [
             'activities' => $activities,
+            'namesPreview' => ($this->showModal && ! $this->editing) ? $this->namesPreview() : [],
             // Selectores del modal: solo activos, salvo que sea justo el
             // componente/subcomponente que ya tiene asignado el que se
             // está editando (uno inactivo no desaparece de su propia

@@ -146,7 +146,7 @@ class CatalogManagementTest extends TestCase
 
         Livewire::actingAs($admin)
             ->test(SubcomponentIndex::class)
-            ->set('name', 'Procesos OACA')
+            ->set('names', ['Procesos OACA'])
             ->set('component_id', null)
             ->call('save')
             ->assertHasErrors('component_id');
@@ -161,7 +161,7 @@ class CatalogManagementTest extends TestCase
 
         Livewire::actingAs($admin)
             ->test(ActivityIndex::class)
-            ->set('name', 'Actividad cruzada')
+            ->set('names', ['Actividad cruzada'])
             ->set('component_id', $componentA->id)
             ->set('subcomponent_id', $subcomponentOfB->id)
             ->call('save')
@@ -175,7 +175,7 @@ class CatalogManagementTest extends TestCase
 
         Livewire::actingAs($admin)
             ->test(ActivityIndex::class)
-            ->set('name', 'Clases teóricas')
+            ->set('names', ['Clases teóricas'])
             ->set('component_id', $component->id)
             ->set('subcomponent_id', null)
             ->call('save')
@@ -191,38 +191,56 @@ class CatalogManagementTest extends TestCase
     /**
      * Puntos 3 y 4 de la revisión de la directora: descripción opcional e
      * indicador de obligatoriedad (default true, el checkbox nace marcado).
+     * Ajuste del 15 de diciembre: la descripción ya no se pide al crear en
+     * lote (ver punto 3 del ajuste) — se sigue pudiendo agregar después,
+     * editando la actividad ya creada.
      */
-    public function test_activity_can_be_created_with_a_description_and_mandatory_flag(): void
+    public function test_activity_can_be_created_with_a_mandatory_flag_and_the_description_is_added_later_when_editing(): void
     {
         $admin = $this->userWithRole(RoleName::Administrator);
         $component = Component::factory()->create();
 
         Livewire::actingAs($admin)
             ->test(ActivityIndex::class)
-            ->set('name', 'Acompañamiento a egresados')
+            ->set('names', ['Acompañamiento a egresados'])
             ->set('component_id', $component->id)
-            ->set('description', 'Seguimiento semestral a egresados del programa.')
             ->set('is_mandatory', false)
             ->call('save')
             ->assertHasNoErrors();
 
+        $activity = Activity::where('name', 'Acompañamiento a egresados')->firstOrFail();
+        $this->assertNull($activity->description);
+        $this->assertFalse($activity->is_mandatory);
+
+        Livewire::actingAs($admin)
+            ->test(ActivityIndex::class)
+            ->call('openEdit', $activity)
+            ->set('description', 'Seguimiento semestral a egresados del programa.')
+            ->call('save')
+            ->assertHasNoErrors();
+
         $this->assertDatabaseHas('activities', [
-            'name' => 'Acompañamiento a egresados',
+            'id' => $activity->id,
             'description' => 'Seguimiento semestral a egresados del programa.',
-            'is_mandatory' => false,
         ]);
     }
 
-    public function test_activity_can_be_created_without_a_description(): void
+    /**
+     * Regresión: la descripción no se pide en modo de creación en lote —
+     * cualquier texto que haya quedado en $this->description de un intento
+     * anterior (p. ej. de editar y cancelar) no debe filtrarse a una
+     * actividad creada en lote.
+     */
+    public function test_bulk_created_activities_never_receive_a_description(): void
     {
         $admin = $this->userWithRole(RoleName::Administrator);
         $component = Component::factory()->create();
 
         Livewire::actingAs($admin)
             ->test(ActivityIndex::class)
-            ->set('name', 'Clases prácticas')
+            ->set('names', ['Clases prácticas'])
             ->set('component_id', $component->id)
-            ->set('description', '')
+            ->set('description', 'Un texto que no debería guardarse en modo de creación en lote.')
             ->call('save')
             ->assertHasNoErrors();
 
@@ -385,7 +403,7 @@ class CatalogManagementTest extends TestCase
         Livewire::actingAs($admin)
             ->test(ActivityIndex::class)
             ->call('gotoPage', 2)
-            ->set('name', 'Actividad recién creada')
+            ->set('names', ['Actividad recién creada'])
             ->set('component_id', $component->id)
             ->set('subcomponent_id', null)
             ->call('save')
@@ -438,7 +456,7 @@ class CatalogManagementTest extends TestCase
             ->test(SubcomponentIndex::class)
             ->call('openCreate')
             ->call('save')
-            ->assertHasErrors(['name', 'component_id'])
+            ->assertHasErrors(['names', 'component_id'])
             ->call('openEdit', $subcomponent)
             ->assertHasNoErrors()
             ->assertSet('name', 'Procesos OACA');
@@ -453,7 +471,7 @@ class CatalogManagementTest extends TestCase
             ->test(ActivityIndex::class)
             ->call('openCreate')
             ->call('save')
-            ->assertHasErrors(['name', 'component_id'])
+            ->assertHasErrors(['names', 'component_id'])
             ->call('openEdit', $activity)
             ->assertHasNoErrors()
             ->assertSet('name', 'Clases teóricas');
@@ -484,7 +502,7 @@ class CatalogManagementTest extends TestCase
             ->test(ProgramUnitIndex::class)
             ->call('openCreate')
             ->call('save')
-            ->assertHasErrors('name')
+            ->assertHasErrors('names')
             ->call('openEdit', $programUnit)
             ->assertHasNoErrors()
             ->assertSet('name', 'Facultad de Ciencias Naturales');
@@ -515,7 +533,7 @@ class CatalogManagementTest extends TestCase
             ->test(CrossCuttingCommitmentIndex::class)
             ->call('openCreate')
             ->call('save')
-            ->assertHasErrors('name')
+            ->assertHasErrors('names')
             ->call('openEdit', $commitment)
             ->assertHasNoErrors()
             ->assertSet('name', 'Bienestar y desarrollo humano');
@@ -555,9 +573,11 @@ class CatalogManagementTest extends TestCase
 
         Livewire::actingAs($admin)
             ->test(ProgramUnitIndex::class)
-            ->set('name', 'ingenieria de sistemas')
+            ->set('names', ['ingenieria de sistemas'])
             ->call('save')
-            ->assertHasErrors('name');
+            ->assertHasErrors('names');
+
+        $this->assertDatabaseCount('program_units', 1);
     }
 
     public function test_cross_cutting_commitment_name_is_rejected_regardless_of_case_or_accents(): void
@@ -567,9 +587,11 @@ class CatalogManagementTest extends TestCase
 
         Livewire::actingAs($admin)
             ->test(CrossCuttingCommitmentIndex::class)
-            ->set('name', 'BIENESTAR Y DESARROLLO HUMANO')
+            ->set('names', ['BIENESTAR Y DESARROLLO HUMANO'])
             ->call('save')
-            ->assertHasErrors('name');
+            ->assertHasErrors('names');
+
+        $this->assertDatabaseCount('cross_cutting_commitments', 1);
     }
 
     public function test_subcomponent_name_is_rejected_regardless_of_case_or_accents_within_the_same_component(): void
@@ -580,10 +602,12 @@ class CatalogManagementTest extends TestCase
 
         Livewire::actingAs($admin)
             ->test(SubcomponentIndex::class)
-            ->set('name', 'procesos oaca')
+            ->set('names', ['procesos oaca'])
             ->set('component_id', $component->id)
             ->call('save')
-            ->assertHasErrors('name');
+            ->assertHasErrors('names');
+
+        $this->assertDatabaseCount('subcomponents', 1);
     }
 
     public function test_subcomponent_name_is_allowed_to_repeat_under_a_different_component(): void
@@ -595,10 +619,12 @@ class CatalogManagementTest extends TestCase
 
         Livewire::actingAs($admin)
             ->test(SubcomponentIndex::class)
-            ->set('name', 'Procesos OACA')
+            ->set('names', ['Procesos OACA'])
             ->set('component_id', $componentB->id)
             ->call('save')
             ->assertHasNoErrors();
+
+        $this->assertDatabaseHas('subcomponents', ['name' => 'Procesos OACA', 'component_id' => $componentB->id]);
     }
 
     public function test_activity_name_is_rejected_regardless_of_case_or_accents_within_the_same_scope(): void
@@ -614,11 +640,13 @@ class CatalogManagementTest extends TestCase
 
         Livewire::actingAs($admin)
             ->test(ActivityIndex::class)
-            ->set('name', 'INDUCCION DOCENTE')
+            ->set('names', ['INDUCCION DOCENTE'])
             ->set('component_id', $component->id)
             ->set('subcomponent_id', $subcomponent->id)
             ->call('save')
-            ->assertHasErrors('name');
+            ->assertHasErrors('names');
+
+        $this->assertDatabaseCount('activities', 1);
     }
 
     public function test_activity_name_is_allowed_to_repeat_under_a_different_subcomponent(): void
@@ -635,7 +663,7 @@ class CatalogManagementTest extends TestCase
 
         Livewire::actingAs($admin)
             ->test(ActivityIndex::class)
-            ->set('name', 'Inducción docente')
+            ->set('names', ['Inducción docente'])
             ->set('component_id', $component->id)
             ->set('subcomponent_id', $subcomponentB->id)
             ->call('save')
@@ -654,11 +682,13 @@ class CatalogManagementTest extends TestCase
 
         Livewire::actingAs($admin)
             ->test(ActivityIndex::class)
-            ->set('name', 'CLASES TEORICAS')
+            ->set('names', ['CLASES TEORICAS'])
             ->set('component_id', $component->id)
             ->set('subcomponent_id', null)
             ->call('save')
-            ->assertHasErrors('name');
+            ->assertHasErrors('names');
+
+        $this->assertDatabaseCount('activities', 1);
     }
 
     public function test_closing_the_component_modal_resets_the_form(): void
@@ -794,8 +824,8 @@ class CatalogManagementTest extends TestCase
         $subcomponent = Subcomponent::factory()->create(['component_id' => $parent->id, 'is_active' => true]);
 
         Livewire::actingAs($admin)->test(SubcomponentIndex::class)
-            ->set('name', 'Procesos OACA')->set('component_id', $parent->id)->call('save')
-            ->assertSee('Subcomponente creado correctamente.');
+            ->set('names', ['Procesos OACA'])->set('component_id', $parent->id)->call('save')
+            ->assertSee('1 subcomponente creado.');
 
         Livewire::actingAs($admin)->test(SubcomponentIndex::class)
             ->call('openEdit', $subcomponent)->set('name', 'Nuevo nombre')->call('save')
@@ -813,8 +843,8 @@ class CatalogManagementTest extends TestCase
         $activity = Activity::factory()->create(['component_id' => $parent->id, 'is_active' => true]);
 
         Livewire::actingAs($admin)->test(ActivityIndex::class)
-            ->set('name', 'Docencia directa')->set('component_id', $parent->id)->call('save')
-            ->assertSee('Actividad creada correctamente.');
+            ->set('names', ['Docencia directa'])->set('component_id', $parent->id)->call('save')
+            ->assertSee('1 actividad creada.');
 
         Livewire::actingAs($admin)->test(ActivityIndex::class)
             ->call('openEdit', $activity)->set('name', 'Nuevo nombre')->call('save')
@@ -831,8 +861,8 @@ class CatalogManagementTest extends TestCase
         $programUnit = ProgramUnit::factory()->create(['is_active' => true]);
 
         Livewire::actingAs($admin)->test(ProgramUnitIndex::class)
-            ->set('name', 'Ingeniería de Sistemas')->call('save')
-            ->assertSee('Programa creado correctamente.');
+            ->set('names', ['Ingeniería de Sistemas'])->call('save')
+            ->assertSee('1 programa creado.');
 
         Livewire::actingAs($admin)->test(ProgramUnitIndex::class)
             ->call('openEdit', $programUnit)->set('name', 'Nuevo nombre')->call('save')
@@ -849,8 +879,8 @@ class CatalogManagementTest extends TestCase
         $commitment = CrossCuttingCommitment::factory()->create(['is_active' => true]);
 
         Livewire::actingAs($admin)->test(CrossCuttingCommitmentIndex::class)
-            ->set('name', 'Bilingüismo')->call('save')
-            ->assertSee('Compromiso transversal creado correctamente.');
+            ->set('names', ['Bilingüismo'])->call('save')
+            ->assertSee('1 compromiso transversal creado.');
 
         Livewire::actingAs($admin)->test(CrossCuttingCommitmentIndex::class)
             ->call('openEdit', $commitment)->set('name', 'Nuevo nombre')->call('save')

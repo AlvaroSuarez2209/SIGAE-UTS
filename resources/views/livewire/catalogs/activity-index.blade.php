@@ -101,7 +101,7 @@
             aria-modal="true"
             aria-labelledby="activity-modal-title"
         >
-            <div class="card w-full max-w-md p-6 shadow-lg">
+            <div class="card w-full {{ $editing ? 'max-w-md' : 'max-w-lg' }} max-h-[90vh] overflow-y-auto p-6 shadow-lg">
                 <h2 id="activity-modal-title" class="mb-4 text-base font-semibold text-text-primary">
                     {{ $editing ? 'Editar actividad' : 'Nueva actividad' }}
                 </h2>
@@ -122,7 +122,7 @@
                         <label class="field-label">
                             Subcomponente <span class="font-normal text-text-secondary">(opcional)</span>
                         </label>
-                        <select wire:model="subcomponent_id" class="field-input" @if (! $component_id) disabled @endif>
+                        <select wire:model.live="subcomponent_id" class="field-input" @if (! $component_id) disabled @endif>
                             <option value="">Sin subcomponente</option>
                             @foreach ($availableSubcomponents as $subcomponent)
                                 <option value="{{ $subcomponent->id }}">{{ $subcomponent->name }}</option>
@@ -131,19 +131,38 @@
                         @error('subcomponent_id') <p class="field-error">{{ $message }}</p> @enderror
                     </div>
 
-                    <div>
-                        <label class="field-label">Nombre</label>
-                        <input type="text" wire:model="name" class="field-input">
-                        @error('name') <p class="field-error">{{ $message }}</p> @enderror
-                    </div>
+                    @if ($editing)
+                        <div>
+                            <label class="field-label">Nombre</label>
+                            <input type="text" wire:model="name" class="field-input">
+                            @error('name') <p class="field-error">{{ $message }}</p> @enderror
+                        </div>
 
-                    <div>
-                        <label class="field-label">
-                            Descripción <span class="font-normal text-text-secondary">(opcional)</span>
-                        </label>
-                        <textarea wire:model="description" rows="2" class="field-input"></textarea>
-                        @error('description') <p class="field-error">{{ $message }}</p> @enderror
-                    </div>
+                        <div>
+                            <label class="field-label">
+                                Descripción <span class="font-normal text-text-secondary">(opcional)</span>
+                            </label>
+                            <textarea wire:model="description" rows="2" class="field-input"></textarea>
+                            @error('description') <p class="field-error">{{ $message }}</p> @enderror
+                        </div>
+                    @else
+                        <div>
+                            <x-tag-input
+                                wire-model="names"
+                                pending-model="pendingName"
+                                label="Nombre"
+                                placeholder="Escribe un nombre y pulsa Enter o coma..."
+                                field="names"
+                            />
+
+                            <x-bulk-create-preview
+                                :rows="$namesPreview"
+                                :max="\App\Livewire\Catalogs\ActivityIndex::MAX_BULK_NAMES"
+                                singular="actividad"
+                                plural="actividades"
+                            />
+                        </div>
+                    @endif
 
                     <div class="flex items-center gap-2">
                         <input type="checkbox" wire:model="is_mandatory" id="is_mandatory" class="field-checkbox">

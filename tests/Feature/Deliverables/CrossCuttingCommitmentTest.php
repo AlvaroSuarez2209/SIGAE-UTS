@@ -38,7 +38,7 @@ class CrossCuttingCommitmentTest extends TestCase
         Livewire::actingAs($coordination)
             ->test(CrossCuttingCommitmentIndex::class)
             ->call('openCreate')
-            ->set('name', 'Gestión documental interna')
+            ->set('names', ['Gestión documental interna'])
             ->call('save');
 
         $this->assertDatabaseHas('cross_cutting_commitments', ['name' => 'Gestión documental interna', 'is_active' => true]);

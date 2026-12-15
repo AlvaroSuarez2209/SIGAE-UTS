@@ -2,12 +2,14 @@
 
 namespace App\Livewire\Catalogs;
 
+use App\Livewire\Catalogs\Concerns\CreatesCatalogRecordsInBulk;
 use App\Models\Component;
 use App\Models\Subcomponent;
 use App\Rules\CaseAccentInsensitiveUnique;
 use App\Services\CatalogDependencyChecker;
 use App\Services\Catalog\CatalogDeletionChecker;
 use App\Services\Catalog\CatalogDeletionService;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
@@ -17,6 +19,8 @@ use Livewire\Component as LivewireComponent;
 #[Title('Subcomponentes')]
 class SubcomponentIndex extends LivewireComponent
 {
+    use CreatesCatalogRecordsInBulk;
+
     public bool $showModal = false;
 
     public ?Subcomponent $editing = null;
@@ -44,7 +48,7 @@ class SubcomponentIndex extends LivewireComponent
 
     public function openCreate(): void
     {
-        $this->reset(['editing', 'name', 'component_id', 'is_active']);
+        $this->reset(['editing', 'name', 'names', 'pendingName', 'component_id', 'is_active']);
         $this->resetValidation();
         $this->is_active = true;
         $this->showModal = true;
@@ -67,31 +71,87 @@ class SubcomponentIndex extends LivewireComponent
      */
     public function closeModal(): void
     {
-        $this->reset(['editing', 'name', 'component_id', 'is_active']);
+        $this->reset(['editing', 'name', 'names', 'pendingName', 'component_id', 'is_active']);
         $this->resetValidation();
         $this->showModal = false;
     }
 
     public function save(): void
     {
-        $data = $this->validate([
-            'name' => [
-                'required', 'string', 'max:255',
-                (new CaseAccentInsensitiveUnique('subcomponents'))->where('component_id', $this->component_id)->ignore($this->editing),
-            ],
-            'component_id' => ['required', 'exists:components,id'],
-            'is_active' => ['boolean'],
-        ]);
-
         if ($this->editing) {
+            $data = $this->validate([
+                'name' => [
+                    'required', 'string', 'max:255',
+                    (new CaseAccentInsensitiveUnique('subcomponents'))->where('component_id', $this->component_id)->ignore($this->editing),
+                ],
+                'component_id' => ['required', 'exists:components,id'],
+                'is_active' => ['boolean'],
+            ]);
+
             $this->editing->update($data);
             session()->flash('status', 'Subcomponente actualizado correctamente.');
-        } else {
-            Subcomponent::create($data);
-            session()->flash('status', 'Subcomponente creado correctamente.');
+            $this->showModal = false;
+
+            return;
         }
 
+        $this->saveBulk();
+    }
+
+    protected function bulkTable(): string
+    {
+        return 'subcomponents';
+    }
+
+    protected function bulkNounPlural(): string
+    {
+        return 'subcomponentes';
+    }
+
+    /**
+     * Mismo criterio que el modo de edición (CaseAccentInsensitiveUnique
+     * ->where('component_id', ...)): el mismo nombre SÍ puede repetirse
+     * bajo un componente distinto (ver
+     * test_subcomponent_name_is_allowed_to_repeat_under_a_different_component),
+     * así que la búsqueda de duplicados queda acotada a este componente.
+     *
+     * @return array<string, mixed>
+     */
+    protected function bulkScope(): array
+    {
+        return ['component_id' => $this->component_id];
+    }
+
+    private function saveBulk(): void
+    {
+        $this->resetErrorBag();
+
+        // No se usa $this->validate() (que lanza y corta la ejecución)
+        // para poder reportar "Componente" y los problemas de `names` en
+        // el mismo intento de Guardar — ver
+        // CreatesCatalogRecordsInBulk::validateWithoutThrowing().
+        $componentOk = $this->validateWithoutThrowing(['component_id' => ['required', 'exists:components,id']]);
+        $validNames = $this->validatedBulkNames();
+
+        if (! $componentOk || $validNames === null) {
+            return;
+        }
+
+        DB::transaction(function () use ($validNames) {
+            foreach ($validNames as $validName) {
+                Subcomponent::create([
+                    'name' => $validName,
+                    'component_id' => $this->component_id,
+                    'is_active' => $this->is_active,
+                ]);
+            }
+        });
+
+        $count = count($validNames);
+        session()->flash('status', $count === 1 ? '1 subcomponente creado.' : "{$count} subcomponentes creados.");
+
         $this->showModal = false;
+        $this->resetBulkNameFields();
     }
 
     public function toggleActive(Subcomponent $subcomponent): void
@@ -183,6 +243,7 @@ class SubcomponentIndex extends LivewireComponent
 
         return view('livewire.catalogs.subcomponent-index', [
             'subcomponents' => $subcomponents,
+            'namesPreview' => ($this->showModal && ! $this->editing) ? $this->namesPreview() : [],
             // Selector del modal (a qué componente pertenece): solo activos,
             // salvo que sea justo el que ya tiene asignado el que se está
             // editando (un componente inactivo no desaparece de su propio

@@ -111,34 +111,12 @@
                                 field="names"
                             />
 
-                            <div class="mt-2 rounded-md border border-border-subtle bg-surface-muted p-2 text-sm" aria-live="polite">
-                                @php $validCount = collect($namesPreview)->where('problem', null)->count(); @endphp
-                                @if (count($namesPreview) === 0)
-                                    <p class="text-text-secondary">Agrega al menos un nombre para crear.</p>
-                                @else
-                                    <p class="font-medium text-text-primary">
-                                        {{ $validCount === 1 ? 'Se creará 1 componente.' : "Se crearán {$validCount} componentes." }}
-                                    </p>
-                                    @if (count($namesPreview) > \App\Livewire\Catalogs\ComponentIndex::MAX_BULK_NAMES)
-                                        <p class="mt-1 text-status-error">
-                                            Supera el máximo de {{ \App\Livewire\Catalogs\ComponentIndex::MAX_BULK_NAMES }} componentes por envío (tienes {{ count($namesPreview) }}).
-                                        </p>
-                                    @endif
-                                    {{-- Compacto a propósito: nombres en una sola fila con wrap
-                                         (como palabras separadas por espacio), no una línea por
-                                         nombre — con pocos nombres ocupa solo un renglón; con
-                                         muchos, crece hasta ~6 líneas visibles y luego scrollea
-                                         internamente (max-h-36 ≈ 6 líneas de texto, no la caja
-                                         completa). --}}
-                                    <ul class="mt-1 flex max-h-36 flex-wrap gap-x-3 gap-y-1 overflow-y-auto">
-                                        @foreach ($namesPreview as $row)
-                                            <li class="{{ $row['problem'] ? 'font-medium text-status-error' : 'text-text-secondary' }}">
-                                                {{ $row['value'] }}@if ($row['problem']) ({{ $row['problem'] }})@endif
-                                            </li>
-                                        @endforeach
-                                    </ul>
-                                @endif
-                            </div>
+                            <x-bulk-create-preview
+                                :rows="$namesPreview"
+                                :max="\App\Livewire\Catalogs\ComponentIndex::MAX_BULK_NAMES"
+                                singular="componente"
+                                plural="componentes"
+                            />
                         </div>
                     @endif
 

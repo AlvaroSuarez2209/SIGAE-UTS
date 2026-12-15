@@ -100,17 +100,25 @@ limitación: siempre puede elegir cualquier programa.
   Subcomponentes, Actividades, Programas y Compromisos transversales.
   Todo se activa/desactiva, nunca se borra, para no alterar el
   histórico de periodos ya cerrados.
-- **Crear varios Componentes a la vez** (ajuste del 15 de diciembre): en
-  "Catálogos > Componentes", el formulario de creación admite varios
-  nombres en un solo envío (hasta 30). Escribe un nombre y pulsa coma o
-  Enter para convertirlo en una etiqueta; también puedes pegar una
-  lista copiada de Excel o Word (se separa sola por comas y saltos de
-  línea). Debajo del campo aparece una vista previa con cuántos
-  componentes se crearán y, en rojo, cualquier nombre repetido en la
-  lista, ya existente en el catálogo (activo o inactivo) o demasiado
+- **Crear varios a la vez** (ajuste del 15 de diciembre, extendido a todos
+  los catálogos): en "Catálogos > Componentes", "Programas", "Compromisos
+  transversales", "Subcomponentes" y "Actividades", el formulario de
+  creación admite varios nombres en un solo envío (hasta 30). Escribe un
+  nombre y pulsa coma o Enter para convertirlo en una etiqueta; también
+  puedes pegar una lista copiada de Excel o Word (se separa sola por
+  comas y saltos de línea). Debajo del campo aparece una vista previa con
+  cuántos registros se crearán y, en rojo, cualquier nombre repetido en
+  la lista, ya existente en el catálogo (activo o inactivo) o demasiado
   largo — corrígelos antes de guardar: si queda alguno marcado, no se
   crea ninguno. Los nombres con una coma dentro no se admiten en este
-  modo. Editar sigue siendo de un componente a la vez.
+  modo. En Subcomponentes, el Componente se elige una sola vez y se
+  aplica a todos los nombres del lote (el mismo nombre sí puede repetirse
+  bajo un Componente distinto). En Actividades, el Componente, el
+  Subcomponente (opcional) y si son "Obligatoria" también se eligen una
+  sola vez para todo el lote; la descripción no se pide al crear en lote
+  — se añade después, editando cada actividad. Editar sigue siendo de un
+  registro a la vez, con su campo de nombre y (en Actividades) de
+  descripción de siempre.
 - **Distribución**: registrar qué actividad tiene asignada cada docente
   en cada periodo, con sus horas en **horas académicas de 45 minutos**
   (no determinan la cantidad de entregables, pero sí se validan contra
