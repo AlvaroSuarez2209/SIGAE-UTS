@@ -26,6 +26,17 @@ class DeliverableReferenceFile extends Model
 
     public const MAX_FILE_SIZE_MB = 10;
 
+    /**
+     * Ajustes 15-dic, prompt 6: lista propia de un archivo de REFERENCIA
+     * (plantilla/instructivo que Administración/Coordinación adjunta al
+     * entregable), separada a propósito de
+     * Deliverable::DEFAULT_ALLOWED_FILE_TYPES — esa otra constante es el
+     * valor por defecto de lo que puede subir el DOCENTE como evidencia,
+     * y no debía cambiar solo porque un material de referencia ahora
+     * también acepta Excel.
+     */
+    public const ALLOWED_TYPES = ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'jpg', 'jpeg', 'png'];
+
     protected $fillable = [
         'deliverable_id',
         'deliverable_template_id',

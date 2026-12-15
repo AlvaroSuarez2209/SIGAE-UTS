@@ -52,7 +52,7 @@ trait HasReferenceFileUploads
         $rules = [
             'file',
             'max:'.(DeliverableReferenceFile::MAX_FILE_SIZE_MB * 1024),
-            'mimes:'.implode(',', Deliverable::DEFAULT_ALLOWED_FILE_TYPES),
+            'mimes:'.implode(',', DeliverableReferenceFile::ALLOWED_TYPES),
         ];
 
         $validFiles = [];

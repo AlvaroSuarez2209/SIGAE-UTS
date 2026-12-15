@@ -6,6 +6,8 @@ use App\Enums\AcademicPeriodStatus;
 use App\Enums\EvidenceType;
 use App\Enums\RoleName;
 use App\Livewire\Deliverables\DeliverableForm;
+use App\Livewire\Deliverables\TemplateForm;
+use App\Livewire\Evidence\EvidenceWorkspace;
 use App\Models\AcademicPeriod;
 use App\Models\Activity;
 use App\Models\AuditLog;
@@ -24,6 +26,7 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Livewire\Livewire;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 /**
@@ -136,6 +139,109 @@ class DeliverableReferenceFileTest extends TestCase
         $this->assertTrue($referenceFile->is_active);
         $this->assertNotSame('instructivo.pdf', $referenceFile->stored_name);
         Storage::disk('local')->assertExists($referenceFile->disk_path);
+    }
+
+    public static function excelExtensions(): array
+    {
+        return [
+            'xlsx' => ['reporte.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'],
+            'xls' => ['datos.xls', 'application/vnd.ms-excel'],
+        ];
+    }
+
+    /**
+     * Ajustes 15-dic, prompt 6: los archivos de REFERENCIA (plantilla/
+     * instructivo que Administración/Coordinación adjunta) ahora también
+     * aceptan Excel — DeliverableReferenceFile::ALLOWED_TYPES, separada a
+     * propósito de Deliverable::DEFAULT_ALLOWED_FILE_TYPES (la de la
+     * EVIDENCIA del docente, que no cambia — ver el test de abajo).
+     */
+    #[DataProvider('excelExtensions')]
+    public function test_an_excel_file_is_accepted_as_a_reference_file_while_creating_a_deliverable(string $filename, string $mime): void
+    {
+        $admin = $this->userWithRole(RoleName::Administrator);
+        $file = UploadedFile::fake()->create($filename, 500, $mime);
+
+        Livewire::actingAs($admin)
+            ->test(DeliverableForm::class)
+            ->set($this->baseFormState())
+            ->set('newReferenceFiles', [$file])
+            ->assertHasNoErrors('newReferenceFiles')
+            ->assertSet('newReferenceFiles', fn ($kept) => count($kept) === 1);
+    }
+
+    #[DataProvider('excelExtensions')]
+    public function test_an_excel_file_is_accepted_as_a_reference_file_in_a_template(string $filename, string $mime): void
+    {
+        $coordination = $this->userWithRole(RoleName::Coordination);
+        $file = UploadedFile::fake()->create($filename, 500, $mime);
+
+        Livewire::actingAs($coordination)
+            ->test(TemplateForm::class)
+            ->set('newReferenceFiles', [$file])
+            ->assertHasNoErrors('newReferenceFiles')
+            ->assertSet('newReferenceFiles', fn ($kept) => count($kept) === 1);
+    }
+
+    /**
+     * Un entregable creado a partir de una plantilla con un archivo de
+     * referencia .xlsx hereda esa fila sin volver a validar su tipo (la
+     * herencia copia metadatos ya validados, no re-sube el archivo) — ver
+     * DeliverableForm::copyReferenceFileFromTemplate().
+     */
+    public function test_an_inherited_excel_reference_file_is_copied_to_the_new_deliverable(): void
+    {
+        $admin = $this->userWithRole(RoleName::Administrator);
+        $period = AcademicPeriod::factory()->create(['status' => AcademicPeriodStatus::Active]);
+        $activity = Activity::factory()->create();
+        TeacherAssignment::factory()->create(['academic_period_id' => $period->id, 'activity_id' => $activity->id]);
+
+        $template = DeliverableTemplate::factory()->create();
+        $templateFile = $template->attachReferenceFile(
+            UploadedFile::fake()->create('formato.xlsx', 100, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'),
+            $admin
+        );
+
+        Livewire::actingAs($admin)
+            ->test(DeliverableForm::class)
+            ->set('template_id', $template->id)
+            ->assertSet('inheritedReferenceFileIds', [$templateFile->id])
+            ->set('academic_period_id', $period->id)
+            ->set('scope_type', 'activity')
+            ->set('activity_id', $activity->id)
+            ->set($this->baseFormState())
+            ->call('saveAsDraft');
+
+        $deliverable = Deliverable::where('name', 'Entregable de prueba')->first();
+        $this->assertNotNull($deliverable);
+
+        $copiedFile = $deliverable->referenceFiles()->first();
+        $this->assertNotNull($copiedFile);
+        $this->assertSame('formato.xlsx', $copiedFile->original_name);
+    }
+
+    /**
+     * Confirma que el ajuste NO tocó la regla de la EVIDENCIA del docente:
+     * un .xlsx sigue rechazado si el entregable no declaró 'xlsx' en
+     * allowed_file_types (su valor por defecto sigue siendo
+     * Deliverable::DEFAULT_ALLOWED_FILE_TYPES, sin Excel).
+     */
+    public function test_excel_is_still_rejected_as_evidence_when_the_deliverable_does_not_allow_it(): void
+    {
+        $teacher = $this->userWithRole(RoleName::Teacher);
+        $period = AcademicPeriod::factory()->create(['status' => AcademicPeriodStatus::Active]);
+        $deliverable = Deliverable::factory()->create([
+            'academic_period_id' => $period->id,
+            'allowed_evidence_types' => [EvidenceType::File->value],
+        ]);
+        $evidence = Evidence::factory()->create(['deliverable_id' => $deliverable->id, 'user_id' => $teacher->id]);
+        $file = UploadedFile::fake()->create('intento.xlsx', 100, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+
+        Livewire::actingAs($teacher)
+            ->test(EvidenceWorkspace::class, ['evidence' => $evidence])
+            ->set('newFiles', [$file])
+            ->assertHasErrors('newFiles')
+            ->assertSet('newFiles', []);
     }
 
     public function test_an_invalid_extension_is_rejected(): void

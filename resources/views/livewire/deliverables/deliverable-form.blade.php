@@ -231,7 +231,7 @@
                 {{-- RF-038: plantilla/instructivo/material de referencia --}}
                 <div>
                     <span class="field-label">
-                        Archivo(s) de referencia <span class="font-normal text-text-secondary">(opcional — máx. {{ \App\Models\DeliverableReferenceFile::MAX_FILES }}, {{ \App\Models\DeliverableReferenceFile::MAX_FILE_SIZE_MB }}MB c/u, formatos: {{ collect(\App\Models\Deliverable::DEFAULT_ALLOWED_FILE_TYPES)->map(fn ($e) => ".$e")->join(', ') }})</span>
+                        Archivo(s) de referencia <span class="font-normal text-text-secondary">(opcional — máx. {{ \App\Models\DeliverableReferenceFile::MAX_FILES }}, {{ \App\Models\DeliverableReferenceFile::MAX_FILE_SIZE_MB }}MB c/u, formatos: {{ collect(\App\Models\DeliverableReferenceFile::ALLOWED_TYPES)->map(fn ($e) => ".$e")->join(', ') }})</span>
                     </span>
                     <p class="field-help">Material adicional, opcional, para entender mejor el entregable.</p>
 
@@ -301,7 +301,7 @@
                         <x-file-dropzone
                             wire-model="newReferenceFiles"
                             :multiple="true"
-                            accept="{{ collect(\App\Models\Deliverable::DEFAULT_ALLOWED_FILE_TYPES)->map(fn ($e) => '.'.$e)->join(',') }}"
+                            accept="{{ collect(\App\Models\DeliverableReferenceFile::ALLOWED_TYPES)->map(fn ($e) => '.'.$e)->join(',') }}"
                             class="mt-2"
                         />
                     @else
