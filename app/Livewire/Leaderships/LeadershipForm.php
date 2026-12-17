@@ -12,7 +12,9 @@ use App\Models\Subcomponent;
 use App\Models\User;
 use App\Notifications\Leadership\LeadershipAssignedNotification;
 use App\Rules\CoordinatorOwnProgramUnit;
+use App\Services\Leaderships\LeadershipRoleSync;
 use App\Services\Mail\QueueFlusher;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Url;
@@ -46,12 +48,36 @@ class LeadershipForm extends LivewireComponent
 
     public ?int $program_unit_id = null;
 
+    /**
+     * Prompt 2 (líderes por actividad y orden de revisión), RF1: cuál de
+     * los 4 ámbitos se está asignando — puramente de interfaz (decide qué
+     * campos mostrar), nunca se guarda tal cual. Por compatibilidad con
+     * el formulario anterior a este prompt, el valor por defecto
+     * 'activity' con activity_id/activity_ids vacíos sigue significando
+     * "todo el programa", exactamente como antes de que existiera este
+     * selector (ver save()).
+     */
+    public string $scopeType = 'activity';
+
     public ?int $activity_id = null;
 
     /**
+     * RF2: varias actividades en un mismo formulario — solo al crear
+     * (editar sigue siendo una fila a la vez, vía $activity_id). Vacío al
+     * crear con scopeType 'activity' también significa "todo el
+     * programa" (ver nota de $scopeType).
+     */
+    public array $activity_ids = [];
+
+    public ?int $scope_component_id = null;
+
+    public ?int $scope_subcomponent_id = null;
+
+    /**
      * Revisión de la directora, punto 13: filtros puramente de interfaz
-     * para acotar qué actividad elegir — nunca se guardan, activity_id
-     * sigue siendo el único campo real (ver save()).
+     * para acotar qué actividad (o, ahora, qué subcomponente) elegir —
+     * nunca se guardan tal cual. Component_id también filtra el selector
+     * de subcomponente-ámbito cuando scopeType es 'subcomponent'.
      */
     public ?int $component_id = null;
 
@@ -82,11 +108,21 @@ class LeadershipForm extends LivewireComponent
             $this->academic_period_id = $this->leadership->academic_period_id;
             $this->program_unit_id = $this->leadership->program_unit_id;
             $this->activity_id = $this->leadership->activity_id;
+            $this->scope_component_id = $this->leadership->component_id;
+            $this->scope_subcomponent_id = $this->leadership->subcomponent_id;
+            $this->scopeType = match (true) {
+                $this->leadership->component_id !== null => 'component',
+                $this->leadership->subcomponent_id !== null => 'subcomponent',
+                $this->leadership->activity_id !== null => 'activity',
+                default => 'program',
+            };
 
             if ($this->activity_id) {
                 $activity = Activity::find($this->activity_id);
                 $this->component_id = $activity?->component_id;
                 $this->subcomponent_id = $activity?->subcomponent_id;
+            } elseif ($this->scope_subcomponent_id) {
+                $this->component_id = Subcomponent::find($this->scope_subcomponent_id)?->component_id;
             }
 
             $this->starts_at = $this->leadership->starts_at->toDateString();
@@ -114,15 +150,28 @@ class LeadershipForm extends LivewireComponent
         return auth()->user()->isRestrictedToOwnProgramUnit() && auth()->user()->program_unit_id === null;
     }
 
+    public function updatedScopeType(): void
+    {
+        $this->component_id = null;
+        $this->subcomponent_id = null;
+        $this->activity_id = null;
+        $this->activity_ids = [];
+        $this->scope_component_id = null;
+        $this->scope_subcomponent_id = null;
+    }
+
     public function updatedComponentId(): void
     {
         $this->subcomponent_id = null;
         $this->activity_id = null;
+        $this->activity_ids = [];
+        $this->scope_subcomponent_id = null;
     }
 
     public function updatedSubcomponentId(): void
     {
         $this->activity_id = null;
+        $this->activity_ids = [];
     }
 
     public function save(): void
@@ -139,44 +188,91 @@ class LeadershipForm extends LivewireComponent
             return;
         }
 
-        $data = $this->validate([
+        $rules = [
             'user_id' => ['required', 'exists:users,id'],
             'academic_period_id' => [
                 'required',
                 Rule::exists('academic_periods', 'id')->whereIn('status', ['planning', 'active']),
             ],
             'program_unit_id' => ['required', 'exists:program_units,id', new CoordinatorOwnProgramUnit(auth()->user())],
-            'activity_id' => ['nullable', 'exists:activities,id'],
             'starts_at' => ['required', 'date'],
             'ends_at' => ['nullable', 'date', 'after_or_equal:starts_at'],
-        ], [
+        ];
+
+        if ($this->scopeType === 'component') {
+            $rules['scope_component_id'] = ['required', 'exists:components,id'];
+        } elseif ($this->scopeType === 'subcomponent') {
+            $rules['scope_subcomponent_id'] = ['required', 'exists:subcomponents,id'];
+        } elseif ($this->scopeType === 'activity') {
+            if ($this->leadership) {
+                $rules['activity_id'] = ['nullable', 'exists:activities,id'];
+            } else {
+                $rules['activity_ids'] = ['array'];
+                $rules['activity_ids.*'] = ['exists:activities,id'];
+            }
+        }
+
+        $data = $this->validate($rules, [
             'academic_period_id.exists' => 'El periodo seleccionado no admite nuevos liderazgos (está cerrado o archivado).',
         ]);
 
-        $data['activity_id'] = $data['activity_id'] ?: null;
         $data['ends_at'] = $data['ends_at'] ?: null;
 
-        $overlap = Leadership::overlapping(
-            $data['user_id'],
-            $data['activity_id'],
-            $data['program_unit_id'],
-            $data['academic_period_id'],
-            $data['starts_at'],
-            $data['ends_at'],
-            $this->leadership?->id,
-        );
+        $scopeRows = match ($this->scopeType) {
+            'component' => [['activity_id' => null, 'subcomponent_id' => null, 'component_id' => (int) $data['scope_component_id']]],
+            'subcomponent' => [['activity_id' => null, 'subcomponent_id' => (int) $data['scope_subcomponent_id'], 'component_id' => null]],
+            'activity' => $this->leadership
+                ? [['activity_id' => $data['activity_id'] ?: null, 'subcomponent_id' => null, 'component_id' => null]]
+                // Crear sin elegir ninguna actividad también significa
+                // "todo el programa" (compatibilidad con el formulario
+                // anterior a este prompt — ver docblock de $scopeType).
+                : (empty($data['activity_ids'])
+                    ? [['activity_id' => null, 'subcomponent_id' => null, 'component_id' => null]]
+                    : collect($data['activity_ids'])->map(fn ($id) => ['activity_id' => (int) $id, 'subcomponent_id' => null, 'component_id' => null])->all()),
+            default => [['activity_id' => null, 'subcomponent_id' => null, 'component_id' => null]],
+        };
 
-        if ($overlap) {
-            $this->addError('user_id', 'Este usuario ya lidera esta actividad en este programa y periodo.');
+        foreach ($scopeRows as $scope) {
+            $overlap = Leadership::overlapping(
+                $data['user_id'],
+                $scope['activity_id'],
+                $scope['subcomponent_id'],
+                $scope['component_id'],
+                $data['program_unit_id'],
+                $data['academic_period_id'],
+                $data['starts_at'],
+                $data['ends_at'],
+                $this->leadership?->id,
+            );
 
-            return;
+            if ($overlap) {
+                $this->addError('user_id', 'Este usuario ya lidera este ámbito en este programa y periodo.');
+
+                return;
+            }
         }
 
+        $commonData = [
+            'user_id' => $data['user_id'],
+            'academic_period_id' => $data['academic_period_id'],
+            'program_unit_id' => $data['program_unit_id'],
+            'starts_at' => $data['starts_at'],
+            'ends_at' => $data['ends_at'],
+        ];
+
         if ($this->leadership) {
-            $this->leadership->update($data);
+            $this->leadership->update($commonData + $scopeRows[0]);
+            LeadershipRoleSync::syncFor($this->leadership->user);
         } else {
-            $this->leadership = Leadership::create($data);
-            $this->leadership->user->notify(new LeadershipAssignedNotification($this->leadership));
+            DB::transaction(function () use ($commonData, $scopeRows) {
+                foreach ($scopeRows as $scope) {
+                    $created = Leadership::create($commonData + $scope);
+                    $this->leadership ??= $created;
+                    $created->user->notify(new LeadershipAssignedNotification($created));
+                }
+            });
+
+            LeadershipRoleSync::syncFor(User::findOrFail($data['user_id']));
             QueueFlusher::deferFlush();
         }
 
@@ -189,7 +285,7 @@ class LeadershipForm extends LivewireComponent
     {
         return view('livewire.leaderships.leadership-form', [
             'leaders' => User::where('is_active', true)
-                ->whereHas('roles', fn ($q) => $q->where('name', RoleName::Leader->value))
+                ->whereHas('roles', fn ($q) => $q->where('name', RoleName::Teacher->value))
                 ->orderByAccentInsensitive('name')
                 ->get(),
             'periods' => AcademicPeriod::whereIn('status', ['planning', 'active'])
@@ -205,17 +301,16 @@ class LeadershipForm extends LivewireComponent
                     ->orWhere('id', $this->program_unit_id)
                     ->orderByAccentInsensitive('name')
                     ->get(),
-            // Cascada Componente > Subcomponente > Actividad (punto 13):
-            // cada nivel solo ofrece activos (punto 1) en orden A-Z
-            // (punto 6), salvo el que ya tenga asignado el liderazgo que
-            // se está editando, aunque se haya desactivado después.
             'components' => Component::where('is_active', true)
                 ->orWhere('id', $this->component_id)
                 ->orderByAccentInsensitive('name')
                 ->get(),
+            // RF1: subcomponentes de todo el componente elegido, usado
+            // tanto para filtrar actividades (scopeType 'activity') como
+            // para elegir el ámbito mismo (scopeType 'subcomponent').
             'availableSubcomponents' => $this->component_id
                 ? Subcomponent::where('component_id', $this->component_id)
-                    ->where(fn ($query) => $query->where('is_active', true)->orWhere('id', $this->subcomponent_id))
+                    ->where(fn ($query) => $query->where('is_active', true)->orWhere('id', $this->subcomponent_id)->orWhere('id', $this->scope_subcomponent_id))
                     ->orderByAccentInsensitive('name')
                     ->get()
                 : collect(),
@@ -223,6 +318,11 @@ class LeadershipForm extends LivewireComponent
                 ? Activity::where('component_id', $this->component_id)
                     ->when($this->subcomponent_id, fn ($query) => $query->where('subcomponent_id', $this->subcomponent_id))
                     ->where(fn ($query) => $query->where('is_active', true)->orWhere('id', $this->activity_id))
+                    // Ajuste mínimo (campo Actividades): la lista con
+                    // casillas ahora muestra "Componente › Subcomponente ›
+                    // Actividad" por opción, para distinguir actividades
+                    // con el mismo nombre.
+                    ->with(['component', 'subcomponent'])
                     ->orderByAccentInsensitive('name')
                     ->get()
                 : collect(),
