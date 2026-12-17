@@ -176,6 +176,13 @@
                         <label for="is_active" class="text-sm text-text-secondary">Activo</label>
                     </div>
 
+                    <div class="flex items-center gap-2">
+                        <input type="checkbox" wire:model="no_leader" id="no_leader" class="field-checkbox">
+                        <label for="no_leader" class="text-sm text-text-secondary">
+                            Sin líder: revisa la coordinación <span class="font-normal text-text-secondary">(las evidencias de esta actividad siempre van a la coordinación, aunque exista un líder de todo el programa)</span>
+                        </label>
+                    </div>
+
                     <div class="flex items-center gap-3 pt-2">
                         <button type="submit" class="btn-primary" wire:loading.attr="disabled" wire:target="save">
                             <span wire:loading.remove wire:target="save">Guardar</span>

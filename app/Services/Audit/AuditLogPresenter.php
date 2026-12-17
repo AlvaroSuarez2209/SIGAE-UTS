@@ -7,6 +7,7 @@ use App\Enums\DeliverableStatus;
 use App\Enums\DocumentType;
 use App\Enums\EmploymentType;
 use App\Enums\EvidenceStatus;
+use App\Enums\ExemptionReason;
 use App\Enums\EvidenceType;
 use App\Enums\PeriodicityType;
 use App\Enums\ReviewDecision;
@@ -57,6 +58,11 @@ class AuditLogPresenter
         'admins_bulk_imported' => 'Importación masiva de administradores/coordinadores',
         'catalog_item_deleted' => 'Eliminación',
         'leadership_replaced' => 'Reemplazo de líder',
+        'exemption_requested' => 'Exención solicitada',
+        'exemption_request_approved' => 'Solicitud de exención aprobada',
+        'exemption_request_rejected' => 'Solicitud de exención rechazada',
+        'exemption_request_withdrawn' => 'Solicitud de exención retirada',
+        'deliverable_recipient_mandatory_changed' => 'Obligatoriedad de destinatario cambiada',
     ];
 
     /**
@@ -73,6 +79,7 @@ class AuditLogPresenter
         'DeliverableTemplate' => 'Plantilla de entregable',
         'EmploymentTypeHourLimit' => 'Tope de horas por vinculación',
         'Evidence' => 'Evidencia',
+        'ExemptionRequest' => 'Solicitud de exención',
         'InstitutionSettings' => 'Identidad institucional',
         'Leadership' => 'Liderazgo',
         'ProgramUnit' => 'Programa',
@@ -183,7 +190,7 @@ class AuditLogPresenter
      * distinto a los demás masculinos de la lista).
      */
     private const FEMININE_MODELS = [
-        'Activity', 'DeliverableTemplate', 'Evidence', 'InstitutionSettings', 'Review', 'TeacherAssignment',
+        'Activity', 'DeliverableTemplate', 'Evidence', 'ExemptionRequest', 'InstitutionSettings', 'Review', 'TeacherAssignment',
         'TeacherPeriodExtraMinutes',
     ];
 
@@ -294,6 +301,10 @@ class AuditLogPresenter
             return self::describeLeadershipReplacement($log);
         }
 
+        if (in_array($log->action, ['exemption_requested', 'exemption_request_approved', 'exemption_request_rejected', 'exemption_request_withdrawn'], true)) {
+            return self::describeExemptionRequestAction($log);
+        }
+
         $metadata = $log->metadata ?? [];
         $modelBasename = $log->auditable_type ? class_basename($log->auditable_type) : null;
         $previous = (array) ($metadata['previous'] ?? []);
@@ -385,6 +396,26 @@ class AuditLogPresenter
         $justification = $log->metadata['justification'] ?? null;
 
         return $justification ? "Motivo: {$justification}" : '';
+    }
+
+    /**
+     * Prompt 3 (la exención debe ser validada), RF23: las 4 acciones de
+     * ExemptionRequest guardan `reason`/`observation`, no `changes` —
+     * misma razón que describeExemption().
+     */
+    private static function describeExemptionRequestAction(AuditLog $log): string
+    {
+        $metadata = $log->metadata ?? [];
+
+        if ($log->action === 'exemption_requested' && ! empty($metadata['reason'])) {
+            return 'Motivo: '.(ExemptionReason::tryFrom($metadata['reason'])?->label() ?? $metadata['reason']);
+        }
+
+        if ($log->action === 'exemption_request_rejected' && ! empty($metadata['observation'])) {
+            return "Observación: {$metadata['observation']}";
+        }
+
+        return '';
     }
 
     /**

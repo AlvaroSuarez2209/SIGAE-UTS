@@ -13,10 +13,12 @@ use Illuminate\Support\Collection;
  *
  * Fórmula exacta (cuadro de seguimiento, punto 11):
  *
- * Denominador ("total"): los entregables de $deliverables con
- * is_mandatory = true, MENOS los que tengan una evidencia Exenta (ver
- * más abajo) — nunca Activity::is_mandatory, solo Deliverable::is_mandatory
- * (ver test_activity_is_mandatory_flag_is_never_read_by_the_calculator),
+ * Denominador ("total"): los entregables de $deliverables donde ESTE
+ * usuario es destinatario obligatorio (Deliverable::recipientIsMandatory(),
+ * prompt 4 — la obligatoriedad vive por destinatario, no en un solo
+ * Deliverable::is_mandatory global; ese campo ya no se lee aquí), MENOS
+ * los que tengan una evidencia Exenta (ver más abajo) — nunca
+ * Activity::is_mandatory (ver test_activity_is_mandatory_flag_is_never_read_by_the_calculator),
  * y nunca las horas asignadas (TeacherAssignment::assigned_hours es
  * puramente informativo en los informes, jamás entra aquí).
  *
@@ -70,7 +72,12 @@ class ComplianceCalculator
      */
     public static function forUser(User $user, Collection $deliverables, ?Collection $evidences = null): array
     {
-        $mandatory = $deliverables->where('is_mandatory', true);
+        // Prompt 4 (quién entrega), RF9: "obligatorio" ya no es
+        // Deliverable::is_mandatory (un solo valor para todos los
+        // destinatarios) — es el de ESTE destinatario, resuelto por la
+        // matriz de vinculación al publicar/sincronizar (ver
+        // Deliverable::recipientIsMandatory()).
+        $mandatory = $deliverables->filter(fn (Deliverable $d) => $d->recipientIsMandatory($user->id));
 
         if ($mandatory->isEmpty()) {
             return ['percentage' => null, 'approved' => 0, 'total' => 0];

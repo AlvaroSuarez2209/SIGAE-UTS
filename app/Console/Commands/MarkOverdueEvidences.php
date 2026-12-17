@@ -27,9 +27,17 @@ class MarkOverdueEvidences extends Command
         // se guarda como hora de pared en la misma zona (ver "Zona horaria"
         // en el manual técnico) — comparar ambas directamente es correcto,
         // sin conversión adicional.
+        // Prompt 4 (quién entrega), RF11: un opcional (destinatario con
+        // is_mandatory=false) nunca pasa a Vencido — queda "No entregado
+        // (opcional)" (ver Evidence::isMandatoryForRecipient()).
         $overdue = Evidence::query()
             ->whereIn('status', [EvidenceStatus::Pending, EvidenceStatus::Draft])
             ->whereHas('deliverable', fn ($query) => $query->where('due_at', '<', now()))
+            ->whereExists(fn ($query) => $query->selectRaw('1')
+                ->from('deliverable_recipients')
+                ->whereColumn('deliverable_recipients.deliverable_id', 'evidences.deliverable_id')
+                ->whereColumn('deliverable_recipients.user_id', 'evidences.user_id')
+                ->where('deliverable_recipients.is_mandatory', true))
             ->with(['deliverable', 'user'])
             ->get();
 

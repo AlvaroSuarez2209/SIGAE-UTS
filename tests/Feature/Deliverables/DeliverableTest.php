@@ -3,7 +3,9 @@
 namespace Tests\Feature\Deliverables;
 
 use App\Enums\AcademicPeriodStatus;
+use App\Enums\DeliverableEmploymentRuleType;
 use App\Enums\DeliverableStatus;
+use App\Enums\EmploymentType;
 use App\Enums\EvidenceType;
 use App\Enums\PeriodicityType;
 use App\Enums\RoleName;
@@ -42,17 +44,17 @@ class DeliverableTest extends TestCase
         $this->seed(RoleSeeder::class);
     }
 
-    private function userWithRole(RoleName $role): User
+    private function userWithRole(RoleName $role, array $attributes = []): User
     {
-        $user = User::factory()->create(['is_active' => true]);
+        $user = User::factory()->create(array_merge(['is_active' => true], $attributes));
         $user->roles()->attach(Role::where('name', $role->value)->first());
 
         return $user;
     }
 
-    private function teacher(): User
+    private function teacher(array $attributes = []): User
     {
-        return $this->userWithRole(RoleName::Teacher);
+        return $this->userWithRole(RoleName::Teacher, array_merge(['employment_type' => 'planta'], $attributes));
     }
 
     private function baseFormState(): array
@@ -191,7 +193,7 @@ class DeliverableTest extends TestCase
             ->set('academic_period_id', $period->id)
             ->set('scope_type', 'activity')
             ->set('activity_id', $activity->id)
-            ->set('recipient_mode', 'subset')
+            ->set('recipient_mode', 'specific')
             ->set('recipient_ids', [$firstTeacher->id])
             ->set($this->baseFormState())
             ->call('save')
@@ -326,7 +328,7 @@ class DeliverableTest extends TestCase
             ->set('scope_type', 'activity')
             ->set('activity_id', $activity->id)
             ->set($this->baseFormState())
-            ->set('recipient_mode', 'all')
+            ->set('recipient_mode', 'activity_hours')
             ->call('save');
 
         $deliverable = Deliverable::firstOrFail();
@@ -368,7 +370,7 @@ class DeliverableTest extends TestCase
             ->set($this->baseFormState())
             ->set('opens_at', '2026-08-01 00:00:00')
             ->set('due_at', '2026-08-15 00:00:00')
-            ->set('recipient_mode', 'all')
+            ->set('recipient_mode', 'activity_hours')
             ->call('save')
             ->assertHasErrors('recipient_ids');
 
@@ -401,7 +403,7 @@ class DeliverableTest extends TestCase
             ->set($this->baseFormState())
             ->set('opens_at', '2026-03-01 00:00:00')
             ->set('due_at', '2026-03-15 00:00:00')
-            ->set('recipient_mode', 'all')
+            ->set('recipient_mode', 'activity_hours')
             ->call('save')
             ->assertHasNoErrors();
 
@@ -434,7 +436,7 @@ class DeliverableTest extends TestCase
             ->set('activity_id', $activity->id)
             ->set($this->baseFormState())
             ->set('is_intersemester', true)
-            ->set('recipient_mode', 'all')
+            ->set('recipient_mode', 'activity_hours')
             ->call('save')
             ->assertHasNoErrors();
 
@@ -470,7 +472,7 @@ class DeliverableTest extends TestCase
             ->set('opens_at', '2026-03-01 00:00:00')
             ->set('due_at', '2026-03-15 00:00:00')
             ->set('is_intersemester', true)
-            ->set('recipient_mode', 'all')
+            ->set('recipient_mode', 'activity_hours')
             ->call('save')
             ->assertHasErrors('recipient_ids');
 
@@ -500,7 +502,7 @@ class DeliverableTest extends TestCase
             ->set('activity_id', $activity->id)
             ->set($this->baseFormState())
             ->set('is_intersemester', true)
-            ->set('recipient_mode', 'all')
+            ->set('recipient_mode', 'activity_hours')
             ->call('save');
 
         Livewire::actingAs($admin)
@@ -554,7 +556,7 @@ class DeliverableTest extends TestCase
             ->set('scope_type', 'activity')
             ->set('activity_id', $activity->id)
             ->set($this->baseFormState())
-            ->set('recipient_mode', 'subset')
+            ->set('recipient_mode', 'specific')
             ->set('recipient_ids', [$teacherA->id])
             ->call('save');
 
@@ -574,7 +576,7 @@ class DeliverableTest extends TestCase
             ->set('scope_type', 'activity')
             ->set('activity_id', $activity->id)
             ->set($this->baseFormState())
-            ->set('recipient_mode', 'subset')
+            ->set('recipient_mode', 'specific')
             ->set('recipient_ids', [])
             ->call('save')
             ->assertHasErrors('recipient_ids');
@@ -779,7 +781,7 @@ class DeliverableTest extends TestCase
             ->set($this->baseFormState())
             ->set('step', 5)
             ->set('maxStepReached', 5)
-            ->set('recipient_mode', 'subset')
+            ->set('recipient_mode', 'specific')
             ->set('recipient_ids', [])
             ->call('nextStep')
             ->assertHasNoErrors()
@@ -804,7 +806,7 @@ class DeliverableTest extends TestCase
             ->set('scope_type', 'activity')
             ->set('activity_id', $activity->id)
             ->set($this->baseFormState())
-            ->set('recipient_mode', 'subset')
+            ->set('recipient_mode', 'specific')
             ->set('recipient_ids', [])
             ->set('step', 6)
             ->set('maxStepReached', 6)
@@ -833,7 +835,7 @@ class DeliverableTest extends TestCase
             ->set('scope_type', 'activity')
             ->set('activity_id', $activity->id)
             ->set($this->baseFormState())
-            ->set('recipient_mode', 'all')
+            ->set('recipient_mode', 'activity_hours')
             ->call('save')
             ->assertHasErrors('recipient_ids');
 
@@ -867,7 +869,7 @@ class DeliverableTest extends TestCase
             ->set('scope_type', 'activity')
             ->set('activity_id', $activityWithoutTeachers->id)
             ->set($this->baseFormState())
-            ->set('recipient_mode', 'all')
+            ->set('recipient_mode', 'activity_hours')
             ->assertHasNoErrors('recipient_ids');
 
         $component->call('save')->assertHasErrors('recipient_ids');
@@ -909,7 +911,7 @@ class DeliverableTest extends TestCase
             ->set('scope_type', 'activity')
             ->set('activity_id', $activity->id)
             ->set($this->baseFormState())
-            ->set('recipient_mode', 'all')
+            ->set('recipient_mode', 'activity_hours')
             ->call('saveAsDraft')
             ->assertHasNoErrors();
 
@@ -946,7 +948,7 @@ class DeliverableTest extends TestCase
             ->set('scope_type', 'activity')
             ->set('activity_id', $activity->id)
             ->set($this->baseFormState())
-            ->set('recipient_mode', 'subset')
+            ->set('recipient_mode', 'specific')
             ->set('recipient_ids', [$teacher->id])
             ->call('saveAsDraft')
             ->assertHasNoErrors();
@@ -961,7 +963,7 @@ class DeliverableTest extends TestCase
 
         // Reabrir: mount() debe encontrar la selección ya guardada.
         $reopened = Livewire::actingAs($admin)->test(DeliverableForm::class, ['deliverable' => $deliverable->fresh()]);
-        $reopened->assertSet('recipient_mode', 'subset');
+        $reopened->assertSet('recipient_mode', 'specific');
         $reopened->assertSet('recipient_ids', [$teacher->id]);
     }
 
@@ -991,7 +993,7 @@ class DeliverableTest extends TestCase
             ->set('scope_type', 'activity')
             ->set('activity_id', $activity->id)
             ->set($this->baseFormState())
-            ->set('recipient_mode', 'all')
+            ->set('recipient_mode', 'activity_hours')
             ->call('saveAsDraft')
             ->assertHasNoErrors();
 
@@ -1029,7 +1031,7 @@ class DeliverableTest extends TestCase
             ->set('academic_period_id', $period->id)
             ->set('scope_type', 'activity')
             ->set('activity_id', $activityA->id)
-            ->set('recipient_mode', 'subset')
+            ->set('recipient_mode', 'specific')
             ->set('recipient_ids', [$teacher->id]);
 
         $component->set('activity_id', $activityB->id)
@@ -1037,13 +1039,18 @@ class DeliverableTest extends TestCase
     }
 
     /**
-     * Mismo punto 10, el otro lado del mismo bug: un docente que SÍ deja
-     * de ser candidato al cambiar de actividad (sin asignación en la
-     * nueva) debe quitarse de recipient_ids — nunca quedar seleccionado
-     * de forma inválida e invisible (su checkbox ya no se renderiza,
-     * filtrado por candidateTeachers()).
+     * Prompt 4 (quién entrega): "específicos" ya no deriva su candidatos
+     * de la actividad (ver candidateTeachers() — solo el modo
+     * 'activity_hours' consulta teacherAssignments; 'specific' usa
+     * RecipientResolver::allActiveTeachers(), igual que 'all_active'),
+     * justo el objetivo del prompt ("quién recibe no debe depender de en
+     * qué actividad esté guardado el entregable"). Antes (punto 10, con
+     * el viejo 'subset') cambiar de actividad sí quitaba a quien ya no
+     * tuviera asignación ahí; ahora un docente activo elegido a mano se
+     * mantiene aunque la actividad cambie y él no tenga horas en la
+     * nueva.
      */
-    public function test_changing_the_activity_drops_a_selected_teacher_who_is_no_longer_a_candidate(): void
+    public function test_changing_the_activity_keeps_a_specific_teacher_without_an_assignment_in_the_new_activity(): void
     {
         $admin = $this->userWithRole(RoleName::Administrator);
         $period = AcademicPeriod::factory()->create(['status' => AcademicPeriodStatus::Active]);
@@ -1061,23 +1068,23 @@ class DeliverableTest extends TestCase
             ->set('academic_period_id', $period->id)
             ->set('scope_type', 'activity')
             ->set('activity_id', $activityA->id)
-            ->set('recipient_mode', 'subset')
+            ->set('recipient_mode', 'specific')
             ->set('recipient_ids', [$teacher->id]);
 
-        // $teacher no tiene asignación en $activityB.
+        // $teacher no tiene asignación en $activityB, pero sigue siendo un
+        // docente activo elegible: el modo 'specific' no depende de la
+        // actividad.
         $component->set('activity_id', $activityB->id)
-            ->assertSet('recipient_ids', []);
+            ->assertSet('recipient_ids', [$teacher->id]);
     }
 
     /**
-     * Punto 10, visto al revés de los dos tests anteriores: cambiar de
-     * PERIODO nunca tocaba recipient_ids en absoluto. Un docente sin
-     * TeacherAssignment en el periodo nuevo quedaba seleccionado de forma
-     * inválida e invisible; si el usuario no volvía al paso 5 a notarlo,
-     * save()/saveAsDraft() lo guardaba igual como destinatario de un
-     * ámbito al que nunca perteneció.
+     * Mismo criterio que el test anterior, visto por periodo: el modo
+     * 'specific' tampoco deriva su pool de academic_period_id (ver
+     * RecipientResolver::allActiveTeachers(), sin filtro de periodo), así
+     * que cambiar de periodo no quita a un docente ya elegido a mano.
      */
-    public function test_changing_the_period_drops_a_selected_teacher_who_is_no_longer_assigned_there(): void
+    public function test_changing_the_period_keeps_a_specific_teacher_not_assigned_in_the_new_period(): void
     {
         $admin = $this->userWithRole(RoleName::Administrator);
         $periodA = AcademicPeriod::factory()->create(['status' => AcademicPeriodStatus::Active]);
@@ -1095,12 +1102,13 @@ class DeliverableTest extends TestCase
             ->set('academic_period_id', $periodA->id)
             ->set('scope_type', 'activity')
             ->set('activity_id', $activity->id)
-            ->set('recipient_mode', 'subset')
+            ->set('recipient_mode', 'specific')
             ->set('recipient_ids', [$teacher->id]);
 
-        // $teacher no tiene asignación en $periodB para esta misma actividad.
+        // $teacher no tiene asignación en $periodB para esta misma
+        // actividad, pero 'specific' no depende del periodo.
         $component->set('academic_period_id', $periodB->id)
-            ->assertSet('recipient_ids', []);
+            ->assertSet('recipient_ids', [$teacher->id]);
     }
 
     /**
@@ -1129,7 +1137,7 @@ class DeliverableTest extends TestCase
             ->set('academic_period_id', $periodA->id)
             ->set('scope_type', 'activity')
             ->set('activity_id', $activity->id)
-            ->set('recipient_mode', 'subset')
+            ->set('recipient_mode', 'specific')
             ->set('recipient_ids', [$teacher->id]);
 
         $component->set('academic_period_id', $periodB->id)
@@ -1164,7 +1172,7 @@ class DeliverableTest extends TestCase
 
         Livewire::actingAs($admin)
             ->test(DeliverableForm::class, ['deliverable' => $deliverable])
-            ->set('recipient_mode', 'subset')
+            ->set('recipient_mode', 'specific')
             ->set('recipient_ids', [$teacherB->id])
             ->call('saveAsDraft')
             ->assertHasNoErrors();
@@ -1196,7 +1204,7 @@ class DeliverableTest extends TestCase
             ->set('scope_type', 'activity')
             ->set('activity_id', $activity->id)
             ->set($this->baseFormState())
-            ->set('recipient_mode', 'subset')
+            ->set('recipient_mode', 'specific')
             ->set('recipient_ids', [$teacher->id])
             ->call('saveAsDraft')
             ->assertHasNoErrors();
@@ -1268,7 +1276,7 @@ class DeliverableTest extends TestCase
 
         Livewire::actingAs($admin)
             ->test(DeliverableForm::class, ['deliverable' => $deliverable])
-            ->set('recipient_mode', 'all')
+            ->set('recipient_mode', 'activity_hours')
             ->call('save')
             ->assertHasNoErrors();
 
@@ -1364,7 +1372,7 @@ class DeliverableTest extends TestCase
             ->call('nextStep')->assertSet('step', 3)
             ->call('nextStep')->assertSet('step', 4)
             ->call('nextStep')->assertSet('step', 5)
-            ->set('recipient_mode', 'all')
+            ->set('recipient_mode', 'activity_hours')
             ->call('nextStep')->assertSet('step', 6)
             ->call('save')
             ->assertHasNoErrors()
@@ -1512,7 +1520,7 @@ class DeliverableTest extends TestCase
             ->call('nextStep')->assertSet('step', 3)
             ->call('nextStep')->assertSet('step', 4)
             ->call('nextStep')->assertSet('step', 5)
-            ->set('recipient_mode', 'all')
+            ->set('recipient_mode', 'activity_hours')
             ->call('nextStep')->assertSet('step', 6);
 
         $html = $component->html();
@@ -1614,7 +1622,8 @@ class DeliverableTest extends TestCase
             ->assertSet('description', '')
             ->assertSet('instructions', '')
             ->assertSet('completion_criteria', '')
-            ->assertSet('is_mandatory', true)
+            ->assertSet('employmentRules.planta', 'mandatory')
+            ->assertSet('employmentRules.catedra', 'mandatory')
             ->assertSet('is_intersemester', false)
             ->assertSet('periodicity_type', PeriodicityType::Single->value)
             ->assertSet('allowed_evidence_types', [])
@@ -1711,6 +1720,46 @@ class DeliverableTest extends TestCase
         $this->assertNotSame($templateFile->stored_name, $copiedFile->stored_name);
         $this->assertNull($copiedFile->deliverable_template_id);
         $this->assertSame($deliverable->id, $copiedFile->deliverable_id);
+    }
+
+    /**
+     * RF8: la matriz por vinculación de la plantilla (no solo el enlace y
+     * el archivo de referencia) se copia al elegirla — editable después
+     * sin que la plantilla la revierta, igual que el resto de los campos
+     * heredados.
+     */
+    public function test_rf8_choosing_a_template_copies_its_employment_matrix_to_the_new_deliverable(): void
+    {
+        $admin = $this->userWithRole(RoleName::Administrator);
+        $period = AcademicPeriod::factory()->create(['status' => AcademicPeriodStatus::Active]);
+        $activity = Activity::factory()->create();
+        TeacherAssignment::factory()->create(['academic_period_id' => $period->id, 'activity_id' => $activity->id]);
+
+        $template = DeliverableTemplate::factory()->create();
+        $template->syncEmploymentRules([
+            'planta' => DeliverableEmploymentRuleType::Optional,
+            'tiempo_completo_11m' => DeliverableEmploymentRuleType::Mandatory,
+            'medio_tiempo_11m' => DeliverableEmploymentRuleType::Mandatory,
+            'tiempo_completo_4m' => DeliverableEmploymentRuleType::Mandatory,
+            'medio_tiempo_4m' => DeliverableEmploymentRuleType::Mandatory,
+            'catedra' => DeliverableEmploymentRuleType::NotApplicable,
+        ]);
+
+        Livewire::actingAs($admin)
+            ->test(DeliverableForm::class)
+            ->set('template_id', $template->id)
+            ->assertSet('employmentRules.planta', 'optional')
+            ->assertSet('employmentRules.catedra', 'not_applicable')
+            ->set('academic_period_id', $period->id)
+            ->set('scope_type', 'activity')
+            ->set('activity_id', $activity->id)
+            ->set($this->baseFormState())
+            ->call('saveAsDraft');
+
+        $deliverable = Deliverable::where('name', 'Entregable de prueba')->firstOrFail();
+
+        $this->assertEquals(DeliverableEmploymentRuleType::Optional, $deliverable->ruleFor(EmploymentType::Planta));
+        $this->assertEquals(DeliverableEmploymentRuleType::NotApplicable, $deliverable->ruleFor(EmploymentType::Catedra));
     }
 
     // --- Punto C: paridad entregable/plantilla y vista previa de archivos heredados ---
@@ -1885,9 +1934,12 @@ class DeliverableTest extends TestCase
     }
 
     /**
-     * Punto 4 de la revisión de la directora: el valor inicial de
-     * is_mandatory de un entregable nuevo se toma de la actividad elegida
-     * (nunca al revés) — se puede editar después sin que nada lo revierta.
+     * Punto 4 de la revisión de la directora (ampliado en el prompt 4 a
+     * una matriz por vinculación — ver defaultEmploymentRules()): el
+     * valor inicial de la matriz de un entregable nuevo se toma de la
+     * actividad elegida (nunca al revés) — se puede editar después sin
+     * que nada lo revierta. Las 6 vinculaciones parten del mismo valor
+     * sugerido.
      */
     public function test_choosing_a_mandatory_activity_defaults_the_new_deliverable_to_mandatory(): void
     {
@@ -1898,7 +1950,8 @@ class DeliverableTest extends TestCase
             ->test(DeliverableForm::class)
             ->set('scope_type', 'activity')
             ->set('activity_id', $activity->id)
-            ->assertSet('is_mandatory', true);
+            ->assertSet('employmentRules.planta', 'mandatory')
+            ->assertSet('employmentRules.catedra', 'mandatory');
     }
 
     public function test_choosing_a_non_mandatory_activity_defaults_the_new_deliverable_to_not_mandatory(): void
@@ -1910,13 +1963,14 @@ class DeliverableTest extends TestCase
             ->test(DeliverableForm::class)
             ->set('scope_type', 'activity')
             ->set('activity_id', $activity->id)
-            ->assertSet('is_mandatory', false);
+            ->assertSet('employmentRules.planta', 'optional')
+            ->assertSet('employmentRules.catedra', 'optional');
     }
 
     /**
-     * El default heredado de la actividad se puede editar después a mano
-     * sin que la actividad lo revierta (nada vuelve a leerla salvo que el
-     * usuario cambie de actividad otra vez).
+     * El default heredado de la actividad se puede editar después a mano,
+     * por vinculación, sin que la actividad lo revierta (nada vuelve a
+     * leerla salvo que el usuario cambie de actividad otra vez).
      */
     public function test_the_inherited_mandatory_default_can_still_be_edited_by_hand(): void
     {
@@ -1927,8 +1981,8 @@ class DeliverableTest extends TestCase
             ->test(DeliverableForm::class)
             ->set('scope_type', 'activity')
             ->set('activity_id', $activity->id)
-            ->assertSet('is_mandatory', true)
-            ->set('is_mandatory', false)
-            ->assertSet('is_mandatory', false);
+            ->assertSet('employmentRules.planta', 'mandatory')
+            ->set('employmentRules.planta', 'optional')
+            ->assertSet('employmentRules.planta', 'optional');
     }
 }

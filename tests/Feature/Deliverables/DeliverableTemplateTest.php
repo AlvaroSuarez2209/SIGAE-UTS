@@ -166,7 +166,7 @@ class DeliverableTemplateTest extends TestCase
 
         Livewire::actingAs($admin)
             ->test(TemplateForm::class, ['deliverableTemplate' => $template])
-            ->set('is_mandatory', false)
+            ->set('employmentRules.planta', 'optional')
             ->call('save')
             ->assertHasNoErrors();
     }

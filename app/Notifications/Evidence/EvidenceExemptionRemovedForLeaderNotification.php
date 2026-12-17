@@ -7,17 +7,18 @@ use App\Models\Evidence;
 
 /**
  * Al líder (o Coordinación, si nadie lidera ese ámbito ahora mismo): una
- * exención se revirtió — la evidencia vuelve a estar pendiente y puede
- * terminar de nuevo en su bandeja de revisión. Mismo criterio de
- * destinatarios que EvidencePendingReviewNotification
- * (Evidence::reviewerRecipients()). `$previousReason` puede venir vacío
- * si la evidencia quedó exenta antes de que existiera este campo y nunca
- * se recuperó por backfill (ver la migración que agrega
- * `exemption_reason`) — se avisa igual, sin inventar un motivo.
+ * exención se revirtió. Mismo criterio de destinatarios que
+ * EvidencePendingReviewNotification (Evidence::reviewerRecipients()).
+ * `$previousReason` puede venir vacío si la evidencia quedó exenta antes
+ * de que existiera este campo y nunca se recuperó por backfill (ver la
+ * migración que agrega `exemption_reason`) — se avisa igual, sin inventar
+ * un motivo. `$resultingStatus` (prompt 3, RF19): el estado real al que
+ * vuelve puede ser Pendiente o Vencida según la fecha límite — ya no
+ * siempre Pendiente (ver Evidence::removeExemption()).
  */
 class EvidenceExemptionRemovedForLeaderNotification extends EvidenceStatusNotification
 {
-    public function __construct(Evidence $evidence, private readonly ?string $previousReason)
+    public function __construct(Evidence $evidence, private readonly ?string $previousReason, private readonly EvidenceStatus $resultingStatus = EvidenceStatus::Pending)
     {
         parent::__construct($evidence);
     }
@@ -30,13 +31,14 @@ class EvidenceExemptionRemovedForLeaderNotification extends EvidenceStatusNotifi
     protected function introText(object $notifiable): string
     {
         $reasonSuffix = $this->previousReason ? " (motivo original: {$this->previousReason})" : '';
+        $statusVerb = $this->resultingStatus === EvidenceStatus::Expired ? 'queda vencida' : 'vuelve a estar pendiente';
 
-        return "Se retiró la exención de {$this->evidence->user->name} para este entregable: vuelve a estar pendiente{$reasonSuffix}.";
+        return "Se retiró la exención de {$this->evidence->user->name} para este entregable: {$statusVerb}{$reasonSuffix}.";
     }
 
     protected function statusLabel(): string
     {
-        return EvidenceStatus::Pending->label();
+        return $this->resultingStatus->label();
     }
 
     protected function actionUrl(object $notifiable): string

@@ -20,6 +20,7 @@ class Activity extends Model
         'description',
         'is_mandatory',
         'is_active',
+        'no_leader',
     ];
 
     protected function casts(): array
@@ -27,6 +28,7 @@ class Activity extends Model
         return [
             'is_active' => 'boolean',
             'is_mandatory' => 'boolean',
+            'no_leader' => 'boolean',
         ];
     }
 

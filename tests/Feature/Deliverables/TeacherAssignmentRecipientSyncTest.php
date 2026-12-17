@@ -24,7 +24,9 @@ use Tests\TestCase;
  * mantener al día los destinatarios de un entregable publicado en modo
  * "todos los docentes de la actividad" (recipient_mode='all') cuando se
  * asigna un docente nuevo a esa actividad+periodo, sin que nadie tenga
- * que reabrir y volver a guardar el formulario del entregable.
+ * que reabrir y volver a guardar el formulario del entregable. Prompt 4:
+ * ese modo se llama ahora 'activity_hours' (ver migración
+ * 2026_12_17_000005).
  */
 class TeacherAssignmentRecipientSyncTest extends TestCase
 {
@@ -37,9 +39,9 @@ class TeacherAssignmentRecipientSyncTest extends TestCase
         $this->seed(RoleSeeder::class);
     }
 
-    private function teacher(): User
+    private function teacher(array $attributes = []): User
     {
-        $user = User::factory()->create(['is_active' => true]);
+        $user = User::factory()->create(array_merge(['is_active' => true, 'employment_type' => 'planta'], $attributes));
         $user->roles()->attach(Role::where('name', RoleName::Teacher->value)->first());
 
         return $user;
@@ -62,7 +64,7 @@ class TeacherAssignmentRecipientSyncTest extends TestCase
         $deliverable = Deliverable::factory()->create([
             'academic_period_id' => $period->id,
             'activity_id' => $activity->id,
-            'recipient_mode' => 'all',
+            'recipient_mode' => 'activity_hours',
         ]);
         $newTeacher = $this->teacher();
 
@@ -93,7 +95,7 @@ class TeacherAssignmentRecipientSyncTest extends TestCase
         $deliverable = Deliverable::factory()->create([
             'academic_period_id' => $period->id,
             'activity_id' => $activity->id,
-            'recipient_mode' => 'all',
+            'recipient_mode' => 'activity_hours',
         ]);
         $teacher = $this->teacher();
 
@@ -115,7 +117,7 @@ class TeacherAssignmentRecipientSyncTest extends TestCase
         $deliverable = Deliverable::factory()->create([
             'academic_period_id' => $period->id,
             'activity_id' => $activity->id,
-            'recipient_mode' => 'all',
+            'recipient_mode' => 'activity_hours',
         ]);
         $teacher = $this->teacher();
 
@@ -132,7 +134,7 @@ class TeacherAssignmentRecipientSyncTest extends TestCase
         $deliverable = Deliverable::factory()->create([
             'academic_period_id' => $period->id,
             'activity_id' => $activity->id,
-            'recipient_mode' => 'all',
+            'recipient_mode' => 'activity_hours',
         ]);
         $teacher = $this->teacher();
 
@@ -154,7 +156,7 @@ class TeacherAssignmentRecipientSyncTest extends TestCase
         $deliverable = Deliverable::factory()->create([
             'academic_period_id' => $period->id,
             'activity_id' => $activity->id,
-            'recipient_mode' => 'all',
+            'recipient_mode' => 'activity_hours',
             'opens_at' => '2026-08-01',
             'due_at' => '2026-08-15',
         ]);
@@ -178,7 +180,7 @@ class TeacherAssignmentRecipientSyncTest extends TestCase
         $deliverable = Deliverable::factory()->create([
             'academic_period_id' => $period->id,
             'activity_id' => $activity->id,
-            'recipient_mode' => 'all',
+            'recipient_mode' => 'activity_hours',
             'is_intersemester' => true,
         ]);
         $teacher = $this->teacher();
@@ -217,7 +219,7 @@ class TeacherAssignmentRecipientSyncTest extends TestCase
         $deliverable = Deliverable::factory()->draft()->create([
             'academic_period_id' => $period->id,
             'activity_id' => $activity->id,
-            'recipient_mode' => 'all',
+            'recipient_mode' => 'activity_hours',
         ]);
         $teacher = $this->teacher();
 

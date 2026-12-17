@@ -8,6 +8,7 @@ use App\Http\Controllers\Cron\MarkOverdueEvidencesController;
 use App\Http\Controllers\Cron\ProcessQueueController;
 use App\Http\Controllers\Deliverable\DeliverableReferenceFileDownloadController;
 use App\Http\Controllers\Evidence\EvidenceFileDownloadController;
+use App\Http\Controllers\Exemption\ExemptionRequestSupportDownloadController;
 use App\Http\Controllers\Reports\ReportExportController;
 use App\Livewire\Admin\EmploymentTypeHourLimitIndex;
 use App\Livewire\Admin\InstitutionSettingsForm;
@@ -29,6 +30,8 @@ use App\Livewire\Dashboard;
 use App\Livewire\Deliverables\DeliverableForm;
 use App\Livewire\Deliverables\DeliverableIndex;
 use App\Livewire\Deliverables\DeliverableRecipients;
+use App\Livewire\Deliverables\DeliverableReviewers;
+use App\Livewire\Deliverables\DeliverableReviewersBulk;
 use App\Livewire\Deliverables\TemplateForm;
 use App\Livewire\Deliverables\TemplateIndex;
 use App\Livewire\Distribution\AssignmentForm;
@@ -45,6 +48,8 @@ use App\Livewire\Reports\ConsolidatedReport;
 use App\Livewire\Reports\CrossCuttingReport;
 use App\Livewire\Reports\TeacherReport;
 use App\Livewire\Reviews\ExemptEvidenceIndex;
+use App\Livewire\Reviews\ExemptionRequestIndex;
+use App\Livewire\Reviews\ReviewerWorkloadIndex;
 use App\Livewire\Reviews\ReviewInbox;
 use App\Livewire\Reviews\ReviewShow;
 use Illuminate\Support\Facades\Route;
@@ -98,9 +103,27 @@ Route::middleware(['auth', 'active'])->group(function () {
     // autorización real la decide DeliverableReferenceFilePolicy.
     Route::get('/deliverable-reference-files/{deliverableReferenceFile}/download', DeliverableReferenceFileDownloadController::class)->name('deliverable-reference-files.download');
 
-    Route::middleware('role:administrator,coordination,leader')->prefix('reviews')->name('reviews.')->group(function () {
+    // RF22: la autorización real la decide ExemptionRequestPolicy::view()
+    // — sin rol en la ruta, igual que el resto de descargas protegidas.
+    Route::get('/exemption-requests/{exemptionRequest}/support', ExemptionRequestSupportDownloadController::class)->name('exemption-requests.support-download');
+
+    // Prompt 5 (revisores asignados y reparto), RF2/RF17: "teacher" se
+    // suma aquí porque ser revisor asignado nunca depende de ningún rol —
+    // el acceso fino real sigue siendo el scope reviewableBy()/el Gate
+    // 'review' de cada pantalla, nunca el middleware por sí solo (mismo
+    // criterio que ya aplicaba "leader" desde el prompt 2).
+    Route::middleware('role:administrator,coordination,leader,teacher')->prefix('reviews')->name('reviews.')->group(function () {
         Route::get('/', ReviewInbox::class)->name('index');
         Route::get('/exempt', ExemptEvidenceIndex::class)->name('exempt');
+        // Antes de '/{evidence}': una ruta estática debe declararse antes
+        // del wildcard, o Laravel la interpretaría como un intento de
+        // mostrar la evidencia "exemption-requests".
+        Route::get('/exemption-requests', ExemptionRequestIndex::class)->name('exemption-requests');
+        // RF20, exclusiva de Coordinación/Administrador — restricción
+        // extra sobre el grupo de arriba (que ya admite teacher/leader
+        // para el resto de estas rutas). Antes de '/{evidence}', mismo
+        // motivo que las dos rutas estáticas de arriba.
+        Route::middleware('role:administrator,coordination')->get('/workload', ReviewerWorkloadIndex::class)->name('workload');
         Route::get('/{evidence}', ReviewShow::class)->name('show');
     });
 
@@ -191,8 +214,12 @@ Route::middleware(['auth', 'active'])->group(function () {
         Route::prefix('deliverables')->name('deliverables.')->group(function () {
             Route::get('/', DeliverableIndex::class)->name('index');
             Route::get('/create', DeliverableForm::class)->name('create');
+            // Antes de '/{deliverable}/...': ruta estática, como ya hace
+            // ReviewInbox con '/exemption-requests' antes de '/{evidence}'.
+            Route::get('/reviewers/bulk', DeliverableReviewersBulk::class)->name('reviewers.bulk');
             Route::get('/{deliverable}/edit', DeliverableForm::class)->name('edit');
             Route::get('/{deliverable}/recipients', DeliverableRecipients::class)->name('recipients');
+            Route::get('/{deliverable}/reviewers', DeliverableReviewers::class)->name('reviewers');
         });
     });
 

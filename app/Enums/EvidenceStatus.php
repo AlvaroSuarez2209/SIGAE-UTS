@@ -43,6 +43,19 @@ enum EvidenceStatus: string
     }
 
     /**
+     * Prompt 5 (revisores asignados y reparto), RF13: una evidencia
+     * "decidida" (Aprobada o Exenta) conserva quién decidió — el reparto
+     * automático de revisores (agregar/quitar del pool, o el botón
+     * "Distribuir equitativamente") nunca le toca el revisor puntual. Es
+     * el mismo par que ya usaba PendingWorkChecker/Dashboard para "ya no
+     * cuenta como trabajo pendiente", solo con nombre propio aquí.
+     */
+    public function isDecided(): bool
+    {
+        return in_array($this, [self::Approved, self::Exempt], true);
+    }
+
+    /**
      * Tono semántico para <x-status-badge> — nunca es el único indicador del
      * estado (siempre va acompañado de icon() y label()), ver RNF-012.
      */

@@ -298,6 +298,7 @@ class DemoCycleSeeder extends Seeder
             'academic_period_id' => $period->id,
         ], [
             'cross_cutting_commitment_id' => $commitment->id,
+            'is_mandatory' => true,
             'periodicity_type' => PeriodicityType::Single,
             'allowed_evidence_types' => [EvidenceType::File->value],
             'allowed_file_types' => ['pdf'],
@@ -610,6 +611,7 @@ class DemoCycleSeeder extends Seeder
             ['name' => self::PREFIX.$name, 'academic_period_id' => $period->id],
             array_merge([
                 'activity_id' => $activity->id,
+                'is_mandatory' => true,
                 'periodicity_type' => PeriodicityType::Single,
                 'allowed_evidence_types' => [EvidenceType::File->value],
                 'allowed_file_types' => ['pdf'],
@@ -622,7 +624,12 @@ class DemoCycleSeeder extends Seeder
 
     private function ensureEvidence(Deliverable $deliverable, User $teacher): Evidence
     {
-        $deliverable->recipients()->syncWithoutDetaching([$teacher->id]);
+        // Prompt 4 (quién entrega): este seeder no pasa por el asistente
+        // (DeliverableForm), así que no resuelve ninguna matriz por
+        // vinculación — el pivot hereda la obligatoriedad de la columna
+        // Deliverable::is_mandatory, igual que hizo la migración de datos
+        // 2026_12_17_000005 para los entregables ya existentes.
+        $deliverable->recipients()->syncWithoutDetaching([$teacher->id => ['is_mandatory' => $deliverable->is_mandatory]]);
         $deliverable->ensureEvidencesForRecipients([$teacher->id]);
 
         return $deliverable->evidences()->where('user_id', $teacher->id)->firstOrFail();

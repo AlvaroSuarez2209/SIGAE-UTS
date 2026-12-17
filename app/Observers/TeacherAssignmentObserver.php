@@ -3,7 +3,9 @@
 namespace App\Observers;
 
 use App\Enums\AcademicPeriodStatus;
+use App\Enums\DeliverableEmploymentRuleType;
 use App\Enums\DeliverableStatus;
+use App\Enums\EmploymentType;
 use App\Models\Deliverable;
 use App\Models\TeacherAssignment;
 
@@ -40,15 +42,35 @@ class TeacherAssignmentObserver
         Deliverable::query()
             ->where('activity_id', $assignment->activity_id)
             ->where('academic_period_id', $assignment->academic_period_id)
-            ->where('recipient_mode', 'all')
+            // Prompt 4 (quién entrega): 'all' se tradujo a 'activity_hours'
+            // para un entregable de actividad (ver migración de datos
+            // 2026_12_17_000005) — este observador solo existe para ese
+            // modo ("todos los que tengan horas"), nunca para 'all_active'
+            // (ese no depende de una asignación nueva) ni 'specific'.
+            ->where('recipient_mode', 'activity_hours')
             ->where('status', DeliverableStatus::Published)
+            ->with('employmentRules')
             ->get()
             ->each(function (Deliverable $deliverable) use ($assignment) {
                 if (! $assignment->user->isEligibleRecipientOf($deliverable->is_intersemester, $deliverable->opens_at, $deliverable->due_at)) {
                     return;
                 }
 
-                $deliverable->recipients()->syncWithoutDetaching([$assignment->user_id]);
+                // RF3/RF7: mismo criterio que DeliverableForm — sin
+                // vinculación o "No aplica" para ella, nunca se agrega.
+                if ($assignment->user->employment_type === null) {
+                    return;
+                }
+
+                $rule = $deliverable->ruleFor(EmploymentType::from($assignment->user->employment_type));
+
+                if ($rule === DeliverableEmploymentRuleType::NotApplicable) {
+                    return;
+                }
+
+                $deliverable->recipients()->syncWithoutDetaching([
+                    $assignment->user_id => ['is_mandatory' => $rule === DeliverableEmploymentRuleType::Mandatory],
+                ]);
                 $deliverable->ensureEvidencesForRecipients([$assignment->user_id]);
             });
     }

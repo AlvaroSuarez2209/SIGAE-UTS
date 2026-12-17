@@ -7,96 +7,140 @@ use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
 
 /**
- * Segunda revisión de la directora, punto 5: aritmética pura en minutos
- * para el tope semanal de horas por tipo de vinculación — sin acceso a
- * base de datos, ver el docblock de la propia clase.
+ * Prompt 1 (horas con decimales): aritmética pura, sin floats, para el
+ * tope semanal de horas por tipo de vinculación con horas académicas
+ * decimales — ver el docblock de la propia clase.
  */
 class HourBudgetTest extends TestCase
 {
-    public function test_53_academic_hours_plus_15_minutes_is_exactly_2400_minutes(): void
+    public function test_hundredths_from_decimal_string_with_comma(): void
     {
-        $this->assertSame(2400, HourBudget::academicHoursToMinutes(53, 15));
+        $this->assertSame(533, HourBudget::hundredthsFromDecimalString('5,33'));
     }
 
-    public function test_the_full_time_weekly_limit_is_2400_minutes(): void
+    public function test_hundredths_from_decimal_string_with_dot(): void
     {
-        $this->assertSame(2400, HourBudget::weeklyLimitMinutes(40));
+        $this->assertSame(533, HourBudget::hundredthsFromDecimalString('5.33'));
     }
 
-    public function test_exactly_at_the_full_time_limit_is_accepted(): void
+    public function test_hundredths_from_decimal_string_without_decimals(): void
     {
-        $this->assertSame(0, HourBudget::exceedsBy(2400, 2400));
+        $this->assertSame(400, HourBudget::hundredthsFromDecimalString('4'));
     }
 
-    public function test_one_minute_over_the_full_time_limit_exceeds_by_one(): void
+    public function test_hundredths_from_decimal_string_for_small_fractions(): void
     {
-        $this->assertSame(1, HourBudget::exceedsBy(2401, 2400));
+        $this->assertSame(66, HourBudget::hundredthsFromDecimalString('0,66'));
+        $this->assertSame(1, HourBudget::hundredthsFromDecimalString('0,01'));
     }
 
-    public function test_26_academic_hours_plus_30_minutes_is_exactly_1200_minutes(): void
+    public function test_format_hundredths_as_decimal_omits_trailing_zeros(): void
     {
-        $this->assertSame(1200, HourBudget::academicHoursToMinutes(26, 30));
-    }
-
-    public function test_the_half_time_weekly_limit_is_1200_minutes(): void
-    {
-        $this->assertSame(1200, HourBudget::weeklyLimitMinutes(20));
-    }
-
-    public function test_exactly_at_the_half_time_limit_is_accepted(): void
-    {
-        $this->assertSame(0, HourBudget::exceedsBy(1200, 1200));
-    }
-
-    public function test_one_minute_over_the_half_time_limit_exceeds_by_one(): void
-    {
-        $this->assertSame(1, HourBudget::exceedsBy(1201, 1200));
-    }
-
-    public function test_fraction_033_is_15_minutes(): void
-    {
-        $this->assertSame(15, HourBudget::fractionToMinutes(0.33));
-    }
-
-    public function test_fraction_066_is_30_minutes(): void
-    {
-        $this->assertSame(30, HourBudget::fractionToMinutes(0.66));
-    }
-
-    public function test_fraction_zero_is_zero_minutes(): void
-    {
-        $this->assertSame(0, HourBudget::fractionToMinutes(0.0));
-    }
-
-    public function test_an_invalid_fraction_throws(): void
-    {
-        $this->expectException(InvalidArgumentException::class);
-
-        HourBudget::fractionToMinutes(0.5);
+        $this->assertSame('53,33', HourBudget::formatHundredthsAsDecimal(5333));
+        $this->assertSame('4', HourBudget::formatHundredthsAsDecimal(400));
+        $this->assertSame('0,5', HourBudget::formatHundredthsAsDecimal(50));
     }
 
     /**
-     * SUPUESTO 1 del prompt: el acumulado del semestre es el total
-     * semanal × 17 semanas, sin redondear.
+     * Las centihoras x 45 dan centiminutos EXACTOS, sin ninguna
+     * división — nunca redondean. 533 centihoras (5,33 horas académicas)
+     * son 23.985 centiminutos, es decir 239,85 minutos exactos.
      */
-    public function test_semester_accumulated_is_weekly_minutes_times_17_without_rounding(): void
+    public function test_centiminutes_from_hundredths_is_exact_multiplication(): void
     {
-        $this->assertSame(2400 * 17, HourBudget::semesterMinutes(2400));
-        $this->assertSame(1215 * 17, HourBudget::semesterMinutes(1215));
+        $this->assertSame(23985, HourBudget::centiminutesFromHundredths(533));
     }
 
-    public function test_describe_minutes_without_remainder_omits_the_plus_zero(): void
+    public function test_centiminutes_from_extra_minutes(): void
     {
-        $this->assertSame('53 horas académicas', HourBudget::describeMinutes(2385));
+        $this->assertSame(1500, HourBudget::centiminutesFromExtraMinutes(15));
+        $this->assertSame(0, HourBudget::centiminutesFromExtraMinutes(0));
     }
 
-    public function test_describe_minutes_with_remainder_shows_it(): void
+    /** El tope semanal de tiempo completo (40 h) es 2.400 min = 240.000 centiminutos. */
+    public function test_weekly_limit_centiminutes_for_full_time(): void
     {
-        $this->assertSame('53 horas académicas + 15 min', HourBudget::describeMinutes(2400));
+        $this->assertSame(240000, HourBudget::weeklyLimitCentiminutes(40));
     }
 
-    public function test_describe_minutes_uses_singular_for_one_academic_hour(): void
+    public function test_weekly_limit_centiminutes_for_half_time(): void
     {
-        $this->assertSame('1 hora académica', HourBudget::describeMinutes(45));
+        $this->assertSame(120000, HourBudget::weeklyLimitCentiminutes(20));
+    }
+
+    public function test_exceeds_by_centiminutes_is_zero_exactly_at_the_limit(): void
+    {
+        $this->assertSame(0, HourBudget::exceedsByCentiminutes(240000, 240000));
+    }
+
+    public function test_exceeds_by_centiminutes_one_over_the_limit(): void
+    {
+        $this->assertSame(1, HourBudget::exceedsByCentiminutes(240001, 240000));
+    }
+
+    /**
+     * 26,67 horas académicas x 45 = 1.200,15 min, que SÍ supera el tope
+     * de 1.200 min (medio tiempo) aunque redondeado a minutos enteros
+     * diera 1.200 exactos — la prueba de que comparar en centiminutos
+     * (nunca redondeando antes) es necesaria, no solo una preferencia de
+     * estilo.
+     */
+    public function test_26_67_academic_hours_exceeds_the_half_time_limit_without_rounding(): void
+    {
+        $totalCentiminutes = HourBudget::centiminutesFromHundredths(HourBudget::hundredthsFromDecimalString('26,67'));
+        $limitCentiminutes = HourBudget::weeklyLimitCentiminutes(20);
+
+        $this->assertSame(120015, $totalCentiminutes);
+        $this->assertGreaterThan($limitCentiminutes, $totalCentiminutes);
+    }
+
+    public function test_26_66_academic_hours_fits_the_half_time_limit(): void
+    {
+        $totalCentiminutes = HourBudget::centiminutesFromHundredths(HourBudget::hundredthsFromDecimalString('26,66'));
+        $limitCentiminutes = HourBudget::weeklyLimitCentiminutes(20);
+
+        $this->assertSame(119970, $totalCentiminutes);
+        $this->assertLessThanOrEqual($limitCentiminutes, $totalCentiminutes);
+    }
+
+    /** 40 h -> 5.333 centihoras (53,33 horas académicas); 20 h -> 2.666 (26,66). */
+    public function test_weekly_limit_hundredths_for_full_time_is_5333(): void
+    {
+        $this->assertSame(5333, HourBudget::weeklyLimitHundredths(40));
+    }
+
+    public function test_weekly_limit_hundredths_for_half_time_is_2666(): void
+    {
+        $this->assertSame(2666, HourBudget::weeklyLimitHundredths(20));
+    }
+
+    public function test_extra_minutes_label_hundredths_matches_the_screen_labels(): void
+    {
+        $this->assertSame(0, HourBudget::extraMinutesLabelHundredths(0));
+        $this->assertSame(33, HourBudget::extraMinutesLabelHundredths(15));
+        $this->assertSame(66, HourBudget::extraMinutesLabelHundredths(30));
+    }
+
+    public function test_an_invalid_extra_minutes_value_throws(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        HourBudget::extraMinutesLabelHundredths(20);
+    }
+
+    /** 53,33 horas académicas x 45 = 2.399,85 min, que trunca a 2.399 min (no 2.400). */
+    public function test_describe_hundredths_shows_hours_and_minutes(): void
+    {
+        $this->assertSame('53,33 horas académicas (2.399 min)', HourBudget::describeHundredths(5333));
+    }
+
+    /**
+     * SUPUESTO (docs/reglas-sigae.md): el acumulado del semestre es el
+     * total semanal x 17 semanas, sin redondear — nunca se deriva de las
+     * fechas reales de ningún periodo académico.
+     */
+    public function test_semester_hundredths_is_weekly_hundredths_times_17_without_rounding(): void
+    {
+        $this->assertSame(5333 * 17, HourBudget::semesterHundredths(5333));
     }
 }

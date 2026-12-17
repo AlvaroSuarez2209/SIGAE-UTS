@@ -12,6 +12,7 @@ class EmploymentTypeHourLimit extends Model
     protected $fillable = [
         'employment_type',
         'weekly_hour_limit',
+        'warning_hour_limit',
         'vigencia',
     ];
 
@@ -19,6 +20,7 @@ class EmploymentTypeHourLimit extends Model
     {
         return [
             'weekly_hour_limit' => 'integer',
+            'warning_hour_limit' => 'integer',
         ];
     }
 }

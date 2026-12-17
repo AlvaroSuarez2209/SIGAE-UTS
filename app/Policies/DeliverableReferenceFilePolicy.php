@@ -5,6 +5,7 @@ namespace App\Policies;
 use App\Enums\RoleName;
 use App\Models\DeliverableReferenceFile;
 use App\Models\User;
+use App\Services\LeadershipScope;
 
 class DeliverableReferenceFilePolicy
 {
@@ -16,9 +17,12 @@ class DeliverableReferenceFilePolicy
      * Punto 5: un archivo de PLANTILLA (deliverable_id nulo) nunca pasa
      * por Deliverable::isReferenceFileViewableBy() — solo quien
      * administra plantillas hoy (Administrador/Coordinación, mismo
-     * middleware de las rutas deliverable-templates.*) puede verlo; un
-     * docente nunca ve el archivo de una plantilla directamente, solo
-     * el que se copia a su propio entregable.
+     * middleware de las rutas deliverable-templates.*) puede verlo. Ajuste
+     * de permisos (líder en Entregables/Plantillas, punto 2): un Líder
+     * también, pero solo el archivo de una plantilla que él mismo creó —
+     * mismo criterio que DeliverableTemplatePolicy::update(). Un docente
+     * nunca ve el archivo de una plantilla directamente, solo el que se
+     * copia a su propio entregable.
      */
     public function view(User $user, DeliverableReferenceFile $file): bool
     {
@@ -30,6 +34,12 @@ class DeliverableReferenceFilePolicy
             return $file->deliverable->isReferenceFileViewableBy($user);
         }
 
-        return $user->hasAnyRole([RoleName::Administrator, RoleName::Coordination]);
+        if ($user->hasAnyRole([RoleName::Administrator, RoleName::Coordination])) {
+            return true;
+        }
+
+        return $user->hasRole(RoleName::Leader)
+            && $file->deliverableTemplate->created_by === $user->id
+            && LeadershipScope::hasAnyVigenteLeadership($user);
     }
 }

@@ -169,9 +169,79 @@
             @error('weight_percentage') <p class="field-error">{{ $message }}</p> @enderror
         </div>
 
-        <div class="flex items-center gap-2">
-            <input type="checkbox" wire:model="is_mandatory" id="is_mandatory" class="field-checkbox">
-            <label for="is_mandatory" class="text-sm text-text-secondary">Obligatorio</label>
+        <div>
+            <p class="field-label mb-2">
+                Obligatoriedad por vinculación <span class="font-normal text-text-secondary">(valor por defecto para los entregables creados desde esta plantilla, editable después por cada uno)</span>
+            </p>
+            <div class="divide-y divide-border-subtle rounded-md border border-border-subtle">
+                @foreach ($employmentTypeOptions as $employmentType)
+                    <div class="flex items-center justify-between gap-4 p-3">
+                        <span class="text-sm text-text-secondary">{{ $employmentType->label() }}</span>
+                        <select wire:model="employmentRules.{{ $employmentType->value }}" class="field-input w-44">
+                            @foreach ($employmentRuleOptions as $ruleOption)
+                                <option value="{{ $ruleOption->value }}">{{ $ruleOption->label() }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                @endforeach
+            </div>
+        </div>
+
+        <div>
+            <p class="field-label mb-2">
+                Revisores propuestos <span class="font-normal text-text-secondary">(se copian al entregable nuevo al elegir esta plantilla, editable después desde su propia pantalla de Revisores)</span>
+            </p>
+
+            @if (count($reviewerPoolUsers))
+                <ul class="mb-3 space-y-2">
+                    @foreach ($reviewerPoolUsers as $reviewer)
+                        <li class="flex items-center justify-between rounded-md border border-border-subtle p-2 text-sm">
+                            <span>{{ $reviewer->name }}</span>
+                            <button type="button" wire:click="removeReviewerProposal({{ $reviewer->id }})" class="btn-text text-status-error">Quitar</button>
+                        </li>
+                    @endforeach
+                </ul>
+            @endif
+
+            @if (count($reviewerPoolUsers) > 1)
+                <div class="mb-3 flex items-center gap-4 text-sm">
+                    <label class="flex items-center gap-2">
+                        <input type="radio" value="shared" wire:model="reviewerSharingMode">
+                        Compartido
+                    </label>
+                    <label class="flex items-center gap-2">
+                        <input type="radio" value="split" wire:model="reviewerSharingMode">
+                        Repartido
+                    </label>
+                </div>
+            @endif
+
+            <div class="mb-3 flex flex-wrap items-end gap-4">
+                <div class="min-w-[220px] flex-1">
+                    <x-search-input wire:model.live.debounce.300ms="reviewerSearch" placeholder="Buscar por nombre..." />
+                </div>
+                <div>
+                    <select wire:model.live="activityFilter" class="field-input mt-0">
+                        <option value="">Filtrar por actividad</option>
+                        @foreach ($activities as $activity)
+                            <option value="{{ $activity->id }}">{{ $activity->name }}</option>
+                        @endforeach
+                    </select>
+                </div>
+            </div>
+
+            @if (count($reviewerCandidateTeachers))
+                <ul class="max-h-44 space-y-1 overflow-y-auto">
+                    @foreach ($reviewerCandidateTeachers as $candidate)
+                        <li class="flex items-center justify-between rounded-md border border-border-subtle p-2 text-sm">
+                            <span>{{ $candidate->name }}</span>
+                            <button type="button" wire:click="addReviewerProposal({{ $candidate->id }})" class="btn-text">Agregar</button>
+                        </li>
+                    @endforeach
+                </ul>
+            @else
+                <p class="text-sm text-text-secondary">Ningún docente activo coincide con la búsqueda.</p>
+            @endif
         </div>
 
         <div class="flex items-center gap-2">

@@ -3,7 +3,9 @@
 namespace App\Models;
 
 use App\Enums\AcademicPeriodStatus;
+use App\Enums\DeliverableEmploymentRuleType;
 use App\Enums\DeliverableStatus;
+use App\Enums\EmploymentType;
 use App\Enums\EvidenceStatus;
 use App\Enums\EvidenceType;
 use App\Enums\PeriodicityType;
@@ -19,6 +21,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
 
 class Deliverable extends Model
 {
@@ -57,6 +60,9 @@ class Deliverable extends Model
         'max_file_size_mb',
         'weight_percentage',
         'recipient_mode',
+        'reviewer_sharing_mode',
+        'reviewers_locked_by_coordination',
+        'created_by',
     ];
 
     protected function casts(): array
@@ -64,6 +70,7 @@ class Deliverable extends Model
         return [
             'is_mandatory' => 'boolean',
             'is_intersemester' => 'boolean',
+            'reviewers_locked_by_coordination' => 'boolean',
             'status' => DeliverableStatus::class,
             'periodicity_type' => PeriodicityType::class,
             'opens_at' => 'datetime',
@@ -94,9 +101,179 @@ class Deliverable extends Model
         return $this->belongsTo(CrossCuttingCommitment::class);
     }
 
+    public function creator(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'created_by');
+    }
+
+    /**
+     * Prompt 4 (quién entrega), RF5: `is_mandatory` viaja en el pivot — "el
+     * valor obligatorio/opcional de ESTE destinatario", nunca el único
+     * `is_mandatory` del entregable (ver recipientIsMandatory()).
+     */
     public function recipients(): BelongsToMany
     {
-        return $this->belongsToMany(User::class, 'deliverable_recipients');
+        return $this->belongsToMany(User::class, 'deliverable_recipients')->withPivot('is_mandatory', 'reviewer_id');
+    }
+
+    /**
+     * Prompt 5 (revisores asignados y reparto), RF4-RF10: el "pool" de
+     * revisores de este entregable — en modo Compartido (reviewer_sharing_
+     * mode) es directamente el nivel 0 de App\Services\Reviews\
+     * ReviewerResolver; en modo Repartido es solo el conjunto de
+     * candidatos válidos para recipients()->pivot->reviewer_id (ver
+     * saveReviewers()). null = sin revisor asignado (RF16): todo sigue
+     * funcionando como en el prompt 2.
+     */
+    public function reviewers(): BelongsToMany
+    {
+        return $this->belongsToMany(User::class, 'deliverable_reviewers')->withPivot('assigned_by_user_id')->withTimestamps();
+    }
+
+    /**
+     * RF6: una vez Coordinación/Administrador asigna o cambia el pool de
+     * este entregable, un Líder ya no puede volver a tocarlo — pero
+     * Coordinación/Administrador sí puede seguir cambiándolo (el candado
+     * nunca se vuelve a abrir para el líder, ni siquiera si Coordinación
+     * no ha vuelto a guardar nada desde entonces).
+     */
+    public function reviewersLockedFor(User $user): bool
+    {
+        return $this->reviewers_locked_by_coordination && ! $user->hasAnyRole([RoleName::Administrator, RoleName::Coordination]);
+    }
+
+    /**
+     * Reemplaza siempre el pool completo (nunca un merge parcial, mismo
+     * criterio que syncEmploymentRules()/recipients()->sync()) y, en modo
+     * Repartido, el revisor puntual de cada destinatario incluido en
+     * $recipientReviewerMap — RF13: el llamador (DeliverableReviewers)
+     * nunca incluye ahí a un destinatario cuya evidencia ya esté decidida
+     * (Aprobada/Exenta), así que esas filas simplemente no se tocan aquí.
+     * El candado de RF6 solo se cierra (nunca se vuelve a abrir) cuando
+     * quien guarda es Coordinación/Administrador.
+     *
+     * $sharingMode null (pool vacío, RF16: "sin revisor asignado") vuelve
+     * a dejar el entregable exactamente como si este prompt no existiera
+     * — todo funciona de nuevo según el prompt 2.
+     *
+     * @param  array<int>  $reviewerUserIds
+     * @param  array<int, int>  $recipientReviewerMap  destinatario user_id => revisor user_id
+     */
+    public function saveReviewers(array $reviewerUserIds, ?string $sharingMode, array $recipientReviewerMap, User $actor): void
+    {
+        $previousReviewerIds = $this->reviewers()->pluck('users.id')->sort()->values()->all();
+        $previousMode = $this->reviewer_sharing_mode;
+
+        DB::transaction(function () use ($reviewerUserIds, $sharingMode, $recipientReviewerMap, $actor) {
+            $this->reviewers()->sync(collect($reviewerUserIds)->mapWithKeys(
+                fn (int $id) => [$id => ['assigned_by_user_id' => $actor->id]]
+            )->all());
+
+            $this->forceFill([
+                'reviewer_sharing_mode' => $sharingMode,
+                'reviewers_locked_by_coordination' => $this->reviewers_locked_by_coordination
+                    || $actor->hasAnyRole([RoleName::Administrator, RoleName::Coordination]),
+            ])->save();
+
+            if ($sharingMode === 'split') {
+                foreach ($recipientReviewerMap as $recipientUserId => $reviewerUserId) {
+                    $this->recipients()->updateExistingPivot($recipientUserId, ['reviewer_id' => $reviewerUserId]);
+                }
+            } else {
+                // 'shared': el revisor puntual no significa nada en este
+                // modo (ReviewerResolver nunca lo lee aquí) — se limpia
+                // para que no reaparezca un valor fantasma si más tarde
+                // se vuelve a Repartido sin pasar por "Distribuir
+                // equitativamente". No es perder "quién decidió" (RF13):
+                // eso vive aparte, en cada Review ya registrada, nunca en
+                // esta columna de enrutamiento.
+                DB::table('deliverable_recipients')
+                    ->where('deliverable_id', $this->id)
+                    ->update(['reviewer_id' => null]);
+            }
+        });
+
+        AuditLog::record('deliverable_reviewers_changed', $this, [
+            'previous_reviewer_ids' => $previousReviewerIds,
+            'reviewer_ids' => collect($reviewerUserIds)->sort()->values()->all(),
+            'previous_sharing_mode' => $previousMode,
+            'sharing_mode' => $sharingMode,
+            'recipient_reviewer_map' => $recipientReviewerMap ?: null,
+        ]);
+    }
+
+    public function employmentRules(): HasMany
+    {
+        return $this->hasMany(DeliverableEmploymentRule::class);
+    }
+
+    /**
+     * Prompt 4, RF3: la regla (Obligatorio/Opcional/No aplica) de esta
+     * vinculación para este entregable — Mandatory si no hay fila (no
+     * debería pasar normalmente: syncEmploymentRules() siempre escribe las
+     * 6, pero un entregable creado antes de este prompt y todavía no
+     * re-guardado podría no tenerlas todas si se le agrega una vinculación
+     * nueva después; Mandatory es el valor histórico por defecto, igual
+     * que is_mandatory lo era antes).
+     */
+    public function ruleFor(EmploymentType $employmentType): DeliverableEmploymentRuleType
+    {
+        $rule = $this->relationLoaded('employmentRules')
+            ? $this->employmentRules->firstWhere('employment_type', $employmentType->value)
+            : $this->employmentRules()->where('employment_type', $employmentType->value)->first();
+
+        return $rule?->rule ?? DeliverableEmploymentRuleType::Mandatory;
+    }
+
+    /**
+     * Reemplaza el juego completo de reglas (nunca un merge parcial) —
+     * mismo criterio que recipients()->sync(). $rules: employment_type
+     * (string) => DeliverableEmploymentRuleType.
+     *
+     * @param  array<string, DeliverableEmploymentRuleType>  $rules
+     */
+    public function syncEmploymentRules(array $rules): void
+    {
+        $this->employmentRules()->delete();
+
+        $now = now();
+
+        $this->employmentRules()->insert(array_map(
+            fn (string $type, DeliverableEmploymentRuleType $rule) => [
+                'deliverable_id' => $this->id,
+                'employment_type' => $type,
+                'rule' => $rule->value,
+                'created_at' => $now,
+                'updated_at' => $now,
+            ],
+            array_keys($rules),
+            array_values($rules),
+        ));
+    }
+
+    /**
+     * Prompt 4, RF5/RF9: si ESTE destinatario tiene el entregable como
+     * obligatorio — fuente real para ComplianceCalculator/ReportBuilder,
+     * nunca Deliverable::is_mandatory (que ya no se lee para esto). Lee del
+     * pivot ya cargado si `recipients` viene con eager load (evita una
+     * consulta nueva por cada docente en un listado); si no, consulta
+     * directo — default true como red de seguridad (no debería faltar la
+     * fila: se crea siempre junto con el destinatario).
+     */
+    public function recipientIsMandatory(int $userId): bool
+    {
+        if ($this->relationLoaded('recipients')) {
+            $recipient = $this->recipients->firstWhere('id', $userId);
+
+            return $recipient === null ? true : (bool) $recipient->pivot->is_mandatory;
+        }
+
+        $value = DB::table('deliverable_recipients')
+            ->where('deliverable_id', $this->id)
+            ->where('user_id', $userId)
+            ->value('is_mandatory');
+
+        return $value === null ? true : (bool) $value;
     }
 
     public function evidences(): HasMany

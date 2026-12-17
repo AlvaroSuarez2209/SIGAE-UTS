@@ -7,6 +7,7 @@ use App\Models\Activity;
 use App\Models\AuditLog;
 use App\Models\Component;
 use App\Models\CrossCuttingCommitment;
+use App\Models\Deliverable;
 use App\Models\DeliverableTemplate;
 use App\Models\ProgramUnit;
 use App\Models\Subcomponent;
@@ -111,6 +112,36 @@ class CatalogDeletionService
     {
         return DB::transaction(function () use ($template) {
             $locked = DeliverableTemplate::whereKey($template->id)->lockForUpdate()->firstOrFail();
+
+            foreach ($locked->referenceFiles()->get() as $file) {
+                if ($file->existsOnDisk() && ! $file->isDiskPathReferencedElsewhere()) {
+                    $file->disk()->delete($file->disk_path);
+                }
+            }
+
+            return self::performDelete($locked);
+        });
+    }
+
+    /**
+     * Ajuste de permisos (líder en Entregables/Plantillas, punto 2): a
+     * diferencia de la plantilla, sí puede tener dependientes que la
+     * bloqueen (ver CatalogDeletionChecker::blockersForDeliverable()) —
+     * mismo chequeo doble (antes de la transacción para la UI, otra vez
+     * dentro con lockForUpdate() por la misma condición de carrera que
+     * el resto de este servicio). Limpia igual sus archivos de
+     * referencia físicos antes de borrar (deliverable_reference_files
+     * es cascadeOnDelete(), las filas se autoeliminan solas).
+     */
+    public static function deleteDeliverable(Deliverable $deliverable): CatalogDeletionResult
+    {
+        return DB::transaction(function () use ($deliverable) {
+            $locked = Deliverable::whereKey($deliverable->id)->lockForUpdate()->firstOrFail();
+            $message = CatalogDeletionChecker::blockingMessageForDeliverable($locked);
+
+            if ($message !== null) {
+                return CatalogDeletionResult::blocked($message);
+            }
 
             foreach ($locked->referenceFiles()->get() as $file) {
                 if ($file->existsOnDisk() && ! $file->isDiskPathReferencedElsewhere()) {

@@ -1,4 +1,6 @@
 <div>
+    <x-reviews-tabs active="exempt" />
+
     <h1 class="mb-6 page-title">Evidencias exentas</h1>
 
     <p class="section-subtitle">

@@ -7,11 +7,13 @@ use App\Livewire\Concerns\HasStandardPagination;
 use App\Models\AcademicPeriod;
 use App\Models\AuditLog;
 use App\Models\Leadership;
-use App\Models\Role;
+use App\Models\TeacherAssignment;
 use App\Models\User;
 use App\Notifications\Leadership\LeadershipAssignedNotification;
 use App\Notifications\Leadership\LeadershipReplacedNotification;
+use App\Services\Leaderships\LeadershipRoleSync;
 use App\Services\Mail\QueueFlusher;
+use App\Services\Reviews\ReviewerResolver;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -59,6 +61,7 @@ class LeadershipIndex extends Component
     {
         if (! $leadership->ends_at) {
             $leadership->update(['ends_at' => now()->toDateString()]);
+            LeadershipRoleSync::syncFor($leadership->user);
         }
     }
 
@@ -100,12 +103,49 @@ class LeadershipIndex extends Component
      * ej. si se hizo clic en una fila ya finalizada de ese ámbito para
      * "Designar líder").
      */
+    /**
+     * Clave de ámbito usada tanto aquí como en la vista para decidir si
+     * dos liderazgos (uno de la tabla, otro de $openScopeKeys) son del
+     * MISMO ámbito — programa + periodo + el único de los 4 niveles de
+     * RF1 que tenga valor (ver Leadership::level()/scopeAtLevel()).
+     */
+    public static function scopeKey(Leadership $leadership): string
+    {
+        return "{$leadership->program_unit_id}|{$leadership->academic_period_id}|{$leadership->activity_id}|{$leadership->subcomponent_id}|{$leadership->component_id}";
+    }
+
+    /**
+     * RF7: actividades sin ningún líder vigente en este momento, para el
+     * periodo filtrado — si no hay un periodo concreto seleccionado
+     * ("Todos los periodos"), no se calcula (el ámbito sería demasiado
+     * amplio para tener sentido en una sola lista). Una actividad puede
+     * aparecer varias veces si tiene asignaciones en más de un programa.
+     */
+    private function activitiesWithoutLeader(): Collection
+    {
+        if (! $this->periodFilter) {
+            return collect();
+        }
+
+        return TeacherAssignment::where('academic_period_id', $this->periodFilter)
+            ->with(['activity.component', 'programUnit'])
+            ->get()
+            ->unique(fn (TeacherAssignment $assignment) => "{$assignment->activity_id}|{$assignment->program_unit_id}")
+            ->filter(fn (TeacherAssignment $assignment) => $assignment->activity->no_leader
+                || ! ReviewerResolver::hasAnyLeaderCovering($assignment, $assignment->activity))
+            ->map(fn (TeacherAssignment $assignment) => [
+                'activity' => $assignment->activity,
+                'programUnit' => $assignment->programUnit,
+            ])
+            ->values();
+    }
+
     private function openLeadershipForScope(Leadership $reference): ?Leadership
     {
         return Leadership::query()
             ->where('program_unit_id', $reference->program_unit_id)
-            ->where('activity_id', $reference->activity_id)
             ->where('academic_period_id', $reference->academic_period_id)
+            ->atLevel($reference->activity_id, $reference->subcomponent_id, $reference->component_id)
             ->whereNull('ends_at')
             ->with('user')
             ->latest('starts_at')
@@ -157,13 +197,14 @@ class LeadershipIndex extends Component
 
         // Rama "Designar" (sin liderazgo vigente que cerrar): mismo
         // chequeo de duplicado que LeadershipForm::save().
-        if (! $current && Leadership::overlapping((int) $data['replace_user_id'], $scope->activity_id, $scope->program_unit_id, $scope->academic_period_id, $data['replace_effective_date'], null)) {
-            $this->addError('replace_user_id', 'Este usuario ya lidera esta actividad en este programa y periodo.');
+        if (! $current && Leadership::overlapping((int) $data['replace_user_id'], $scope->activity_id, $scope->subcomponent_id, $scope->component_id, $scope->program_unit_id, $scope->academic_period_id, $data['replace_effective_date'], null)) {
+            $this->addError('replace_user_id', 'Este usuario ya lidera este ámbito en este programa y periodo.');
 
             return;
         }
 
         $previousLeaderName = $current?->user?->name;
+        $previousLeaderUser = $current?->user;
         $newUser = User::findOrFail($data['replace_user_id']);
 
         $newLeadership = DB::transaction(function () use ($scope, $current, $data, $newUser) {
@@ -174,14 +215,15 @@ class LeadershipIndex extends Component
             $newLeadership = Leadership::create([
                 'user_id' => $newUser->id,
                 'activity_id' => $scope->activity_id,
+                'subcomponent_id' => $scope->subcomponent_id,
+                'component_id' => $scope->component_id,
                 'program_unit_id' => $scope->program_unit_id,
                 'academic_period_id' => $scope->academic_period_id,
                 'starts_at' => $data['replace_effective_date'],
                 'ends_at' => null,
             ]);
 
-            $leaderRole = Role::where('name', RoleName::Leader->value)->first();
-            $newUser->roles()->syncWithoutDetaching([$leaderRole->id]);
+            LeadershipRoleSync::syncFor($newUser);
 
             AuditLog::record('leadership_replaced', $newLeadership, array_filter([
                 'program_unit' => $scope->programUnit->name,
@@ -195,6 +237,13 @@ class LeadershipIndex extends Component
 
             return $newLeadership;
         });
+
+        // RF4: si el liderazgo que se acaba de cerrar era el último
+        // vigente del líder anterior, pierde el rol — nunca el rol
+        // Docente, que esto no toca (ver LeadershipRoleSync).
+        if ($previousLeaderUser) {
+            LeadershipRoleSync::syncFor($previousLeaderUser);
+        }
 
         // Evita volver a consultar lo que ya se tiene en memoria ($scope,
         // $newUser) — y de paso evita disparar una carga perezosa de
@@ -238,7 +287,7 @@ class LeadershipIndex extends Component
         $leaderships = Leadership::query()
             ->select('leaderships.*')
             ->join('users', 'users.id', '=', 'leaderships.user_id')
-            ->with(['user', 'activity.component', 'programUnit', 'academicPeriod'])
+            ->with(['user', 'activity.component', 'subcomponent.component', 'component', 'programUnit', 'academicPeriod'])
             ->when($this->search, fn ($query) => $query->whereAccentInsensitive('users.name', $this->search))
             ->when($this->periodFilter, fn ($query) => $query->where('leaderships.academic_period_id', $this->periodFilter))
             // Lote de ajustes "más reciente primero": created_at del
@@ -256,12 +305,13 @@ class LeadershipIndex extends Component
         // tiene (la fila más relevante de ese ámbito ofrece "Designar
         // líder").
         $openScopeKeys = Leadership::whereNull('ends_at')
-            ->get(['program_unit_id', 'activity_id', 'academic_period_id'])
-            ->map(fn ($l) => "{$l->program_unit_id}|{$l->activity_id}|{$l->academic_period_id}")
+            ->get(['program_unit_id', 'activity_id', 'subcomponent_id', 'component_id', 'academic_period_id'])
+            ->map(fn ($l) => self::scopeKey($l))
             ->unique();
 
         return view('livewire.leaderships.leadership-index', [
             'leaderships' => $leaderships,
+            'activitiesWithoutLeader' => $this->activitiesWithoutLeader(),
             'periods' => AcademicPeriod::orderByDesc('start_date')->get(),
             'openScopeKeys' => $openScopeKeys,
             'leaders' => User::where('is_active', true)->orderByAccentInsensitive('name')->get(),

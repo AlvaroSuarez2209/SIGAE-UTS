@@ -21,6 +21,13 @@
             'accent' => 'bg-accent-subtle text-accent',
         ];
         $statusToneClasses = $statusTones[$evidence->status->color()] ?? $statusTones['neutral'];
+
+        // Prompt 5 (revisores asignados y reparto), RF21: "el docente que
+        // entrega ve quién lo revisa" — reviewersFor() ya resuelve esto
+        // completo (revisor asignado si lo hay, si no la cascada normal de
+        // líder/coordinación/administrador), así que esto funciona igual
+        // con o sin revisor asignado.
+        $reviewerNames = \App\Services\Reviews\ReviewerResolver::reviewersFor($evidence)->pluck('name')->join(', ');
     @endphp
 
     {{--
@@ -60,9 +67,13 @@
                 <span>·</span>
                 <span>{{ $deliverable->activity->name }}</span>
             @endif
+            @if ($reviewerNames !== '')
+                <span>·</span>
+                <span>Revisa: {{ $reviewerNames }}</span>
+            @endif
         </div>
         <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
-            @if ($deliverable->is_mandatory)
+            @if ($evidence->isMandatoryForRecipient())
                 <span class="badge bg-status-warning-subtle text-sm text-status-warning">
                     Obligatoria{{ $deliverable->weight_percentage !== null ? ' ('.$deliverable->weight_percentage.'%)' : '' }}
                 </span>
@@ -390,13 +401,26 @@
                             <p class="text-base text-text-primary">{{ $evidence->exemption_reason ?? '—' }}</p>
                         </div>
 
+                        {{--
+                            RF19/RF20: exclusivo de Administración/Coordinación
+                            (nunca sobre su propia evidencia, ver
+                            EvidencePolicy::removeExemption()) — el docente
+                            dueño ya no puede quitar su propia exención.
+                        --}}
                         @can('removeExemption', $evidence)
+                            <div>
+                                <label for="removeExemptionReason" class="field-label">
+                                    Motivo de la reversión <span class="font-normal text-text-secondary">(obligatorio)</span>
+                                </label>
+                                <textarea id="removeExemptionReason" wire:model="removeExemptionReason" rows="2" class="field-input" placeholder="Explica por qué se revierte esta exención." aria-invalid="{{ $errors->has('removeExemptionReason') ? 'true' : 'false' }}"></textarea>
+                                <x-field-error field="removeExemptionReason" />
+                            </div>
                             <button
                                 type="button"
                                 class="btn-secondary"
                                 @click="$dispatch('confirm-modal', {
                                     title: 'Quitar exención',
-                                    body: '¿Quitar la exención de esta evidencia? Volverá al estado Pendiente y, si la fecha límite ya pasó, podrá marcarse Vencida nuevamente.',
+                                    body: '¿Quitar la exención de esta evidencia? Volverá a Pendiente o, si la fecha límite ya pasó, a Vencida.',
                                     confirmLabel: 'Quitar exención',
                                     variant: 'warning',
                                     action: () => $wire.removeExemption(),
@@ -410,6 +434,57 @@
                         @endcan
                     </div>
                 </div>
+            @elseif ($pendingExemptionRequest)
+                <div class="order-7 lg:order-none">
+                    {{--
+                        RF4: el estado de la evidencia no cambia mientras la
+                        solicitud está pendiente — sigue obligado a entregar
+                        (RF2), visible para el docente, su líder y
+                        Coordinación/Administrador por igual.
+                    --}}
+                    <div class="card space-y-4 p-6">
+                        <h2 class="form-section-title">Solicitud de exención pendiente</h2>
+                        <p class="text-base text-text-secondary">
+                            Tu solicitud será revisada. Mientras se aprueba, sigues obligado a entregar.
+                        </p>
+                        <div>
+                            <span class="field-label">Motivo</span>
+                            <p class="text-base text-text-primary">{{ $pendingExemptionRequest->reason->label() }}</p>
+                        </div>
+                        <div>
+                            <span class="field-label">Justificación</span>
+                            <p class="text-base text-text-primary">{{ $pendingExemptionRequest->justification }}</p>
+                        </div>
+                        @can('view', $pendingExemptionRequest)
+                            @if ($pendingExemptionRequest->hasSupport())
+                                <div>
+                                    <span class="field-label">Soporte</span>
+                                    <p><a href="{{ route('exemption-requests.support-download', $pendingExemptionRequest) }}" class="btn-text">{{ $pendingExemptionRequest->support_original_name }}</a></p>
+                                </div>
+                            @endif
+                        @endcan
+                        <p class="text-sm text-text-secondary">Solicitada el {{ $pendingExemptionRequest->created_at->toReadable() }}.</p>
+
+                        @can('withdrawExemptionRequest', $evidence)
+                            <button
+                                type="button"
+                                class="btn-secondary"
+                                @click="$dispatch('confirm-modal', {
+                                    title: 'Retirar solicitud',
+                                    body: '¿Retirar tu solicitud de exención? Puedes volver a solicitarla más adelante.',
+                                    confirmLabel: 'Retirar solicitud',
+                                    variant: 'warning',
+                                    action: () => $wire.withdrawExemptionRequest(),
+                                })"
+                                wire:loading.attr="disabled"
+                                wire:target="withdrawExemptionRequest"
+                            >
+                                <span wire:loading.remove wire:target="withdrawExemptionRequest">Retirar solicitud</span>
+                                <span wire:loading wire:target="withdrawExemptionRequest">Retirando...</span>
+                            </button>
+                        @endcan
+                    </div>
+                </div>
             @elseif (auth()->user()->can('markExempt', $evidence))
                 {{--
                     Ajustes al rediseño visual, punto 6: pasa de tarjeta
@@ -417,35 +492,29 @@
                     defecto — el texto y el formulario quedan dentro. El
                     botón de exentar pasa de btn-warning (relleno ámbar) a
                     btn-secondary (contorno): sigue siendo una acción
-                    disponible, no una advertencia activa. Validación y
-                    permisos sin cambios (el mismo @can de arriba decide
-                    si esta sección existe).
+                    disponible, no una advertencia activa. Solo llega aquí
+                    Administración/Coordinación eximiendo a OTRO docente
+                    (RF20) — el dueño nunca pasa este @can desde el prompt 3.
                 --}}
                 <div class="order-7 lg:order-none">
-                    <x-disclosure summary="¿No puedes realizar esta entrega?">
+                    <x-disclosure summary="¿El docente no puede realizar esta entrega?">
                         <div class="space-y-4">
                             <p class="text-base text-text-secondary">
-                                @if ($isSelfExemption)
-                                    Si tienes otra prioridad que te impide realizar esta entrega (carga académica, un percance, etc.), puedes marcarte como exento: ya no estarás obligado a enviarla y no contará en tu % de avance.
-                                @else
-                                    Eximir a este docente de este entregable: deja de estar obligado a enviarlo y ya no cuenta en su % de avance.
-                                @endif
+                                Eximir a este docente de este entregable: deja de estar obligado a enviarlo y ya no cuenta en su % de avance.
                             </p>
                             <div>
                                 <label for="exemptionJustification" class="field-label">
                                     Justificación <span class="font-normal text-text-secondary">(obligatoria)</span>
                                 </label>
-                                <textarea id="exemptionJustification" wire:model="exemptionJustification" rows="3" class="field-input" placeholder="{{ $isSelfExemption ? 'Explica por qué no puedes realizar esta entrega.' : 'Explica por qué el docente no puede realizar esta entrega.' }}" aria-invalid="{{ $errors->has('exemptionJustification') ? 'true' : 'false' }}" aria-describedby="exemptionJustification-error"></textarea>
+                                <textarea id="exemptionJustification" wire:model="exemptionJustification" rows="3" class="field-input" placeholder="Explica por qué el docente no puede realizar esta entrega." aria-invalid="{{ $errors->has('exemptionJustification') ? 'true' : 'false' }}" aria-describedby="exemptionJustification-error"></textarea>
                                 <x-field-error field="exemptionJustification" />
                             </div>
                             <button
                                 type="button"
                                 class="btn-secondary"
                                 @click="$dispatch('confirm-modal', {
-                                    title: '{{ $isSelfExemption ? 'Marcarme como exento' : 'Marcar evidencia como exenta' }}',
-                                    body: '{{ $isSelfExemption
-                                        ? '¿Marcarte como exento de este entregable? Ya no tendrás que enviarlo y dejará de contar en tu porcentaje de avance. Esta acción quedará registrada en la auditoría.'
-                                        : '¿Marcar esta evidencia como exenta? El docente ya no tendrá que enviarla y dejará de contar en su porcentaje de avance. Esta acción quedará registrada en la auditoría.' }}',
+                                    title: 'Marcar evidencia como exenta',
+                                    body: '¿Marcar esta evidencia como exenta? El docente ya no tendrá que enviarla y dejará de contar en su porcentaje de avance. Esta acción quedará registrada en la auditoría.',
                                     confirmLabel: 'Marcar como exento',
                                     variant: 'warning',
                                     action: () => $wire.markExempt(),
@@ -455,9 +524,75 @@
                             >
                                 <span wire:loading.remove wire:target="markExempt" class="inline-flex items-center gap-2">
                                     <x-icon name="shield-check" class="h-4 w-4" />
-                                    {{ $isSelfExemption ? 'Marcarme como exento' : 'Marcar como exento' }}
+                                    Marcar como exento
                                 </span>
                                 <span wire:loading wire:target="markExempt">Marcando...</span>
+                            </button>
+                        </div>
+                    </x-disclosure>
+                </div>
+            @elseif (auth()->user()->can('requestExemption', $evidence))
+                {{--
+                    RF1-RF3: el docente dueño pide la exención — ya no se
+                    marca a sí mismo de un clic (prompt 3).
+                --}}
+                <div class="order-7 lg:order-none">
+                    <x-disclosure summary="¿No puedes realizar esta entrega?">
+                        <div class="space-y-4">
+                            @if ($latestResolvedExemptionRequest && $latestResolvedExemptionRequest->status->value === 'rejected')
+                                <div class="rounded-md bg-status-warning-subtle p-3 text-sm text-status-warning">
+                                    <p class="font-semibold">Tu solicitud anterior fue rechazada.</p>
+                                    <p>{{ $latestResolvedExemptionRequest->decision_observation }}</p>
+                                </div>
+                            @endif
+                            <p class="text-base text-text-secondary">
+                                Si no puedes realizar esta entrega, explica el motivo. Tu solicitud será revisada. Mientras se aprueba, sigues obligado a entregar.
+                            </p>
+                            <div>
+                                <label for="requestReason" class="field-label">Motivo</label>
+                                <select id="requestReason" wire:model="requestReason" class="field-input" aria-invalid="{{ $errors->has('requestReason') ? 'true' : 'false' }}">
+                                    <option value="">Selecciona un motivo</option>
+                                    @foreach ($exemptionReasons as $reasonOption)
+                                        <option value="{{ $reasonOption->value }}">{{ $reasonOption->label() }}</option>
+                                    @endforeach
+                                </select>
+                                <x-field-error field="requestReason" />
+                            </div>
+                            <div>
+                                <label for="requestJustification" class="field-label">
+                                    Justificación <span class="font-normal text-text-secondary">(obligatoria)</span>
+                                </label>
+                                <textarea id="requestJustification" wire:model="requestJustification" rows="3" class="field-input" placeholder="Explica por qué no puedes realizar esta entrega." aria-invalid="{{ $errors->has('requestJustification') ? 'true' : 'false' }}"></textarea>
+                                <x-field-error field="requestJustification" />
+                            </div>
+                            <div>
+                                <label for="requestSupportFile" class="field-label">
+                                    Soporte
+                                    <span class="font-normal text-text-secondary">
+                                        ({{ in_array($requestReason, ['masters_student', 'doctoral_student'], true) ? 'obligatorio para este motivo' : 'opcional' }})
+                                    </span>
+                                </label>
+                                <input type="file" id="requestSupportFile" wire:model="requestSupportFile" class="field-input" aria-invalid="{{ $errors->has('requestSupportFile') ? 'true' : 'false' }}" />
+                                <x-field-error field="requestSupportFile" />
+                            </div>
+                            <button
+                                type="button"
+                                class="btn-secondary"
+                                @click="$dispatch('confirm-modal', {
+                                    title: 'Solicitar exención',
+                                    body: '¿Solicitar la exención de este entregable? Tu solicitud será revisada; mientras se aprueba, sigues obligado a entregar.',
+                                    confirmLabel: 'Solicitar exención',
+                                    variant: 'warning',
+                                    action: () => $wire.requestExemption(),
+                                })"
+                                wire:loading.attr="disabled"
+                                wire:target="requestExemption"
+                            >
+                                <span wire:loading.remove wire:target="requestExemption" class="inline-flex items-center gap-2">
+                                    <x-icon name="shield-check" class="h-4 w-4" />
+                                    Solicitar exención
+                                </span>
+                                <span wire:loading wire:target="requestExemption">Enviando...</span>
                             </button>
                         </div>
                     </x-disclosure>
@@ -469,11 +604,11 @@
                     <div class="card space-y-2 p-6">
                         <h2 class="form-section-title">Exención</h2>
                         <p class="text-sm text-text-secondary">
-                            {{ $isSelfExemption ? 'No puedes marcarte exento en este momento.' : 'No se puede eximir esta evidencia en este momento.' }}
+                            {{ $isSelfExemption ? 'No puedes solicitar la exención en este momento.' : 'No se puede eximir esta evidencia en este momento.' }}
                         </p>
                         <x-disclosure summary="Por qué">
                             @if ($isSelfExemption)
-                                No puedes marcarte exento mientras esta evidencia esté Enviada o Aprobada. Esta evidencia está en estado "{{ $evidence->status->label() }}" — si ya la enviaste, espera a que tu líder la revise o la devuelva primero; si ya fue aprobada, no se puede eximir.
+                                No puedes solicitar la exención mientras esta evidencia esté Enviada o Aprobada, ni si ya tienes una solicitud pendiente. Esta evidencia está en estado "{{ $evidence->status->label() }}" — si ya la enviaste, espera a que tu líder la revise o la devuelva primero; si ya fue aprobada, no se puede eximir.
                             @else
                                 No se puede eximir una evidencia Enviada o Aprobada. Esta evidencia está en estado "{{ $evidence->status->label() }}" — si ya fue enviada, debe devolverse primero; si ya fue aprobada, no se puede eximir.
                             @endif

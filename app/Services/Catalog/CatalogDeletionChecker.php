@@ -94,6 +94,25 @@ class CatalogDeletionChecker
     }
 
     /**
+     * Ajuste de permisos (líder en Entregables/Plantillas, punto 2): a
+     * diferencia de la plantilla, un entregable sí puede tener
+     * dependientes reales — evidences.deliverable_id es
+     * cascadeOnDelete(), así que borrarlo con evidencia ya creada (de
+     * cualquier estado, incluida Pendiente) destruiría ese historial sin
+     * aviso. deliverable_recipients/deliverable_reviewers/
+     * deliverable_employment_rules nunca bloquean: son solo
+     * configuración del propio entregable, no historial de nadie más.
+     *
+     * @return list<string>
+     */
+    public static function blockersForDeliverable(Deliverable $deliverable): array
+    {
+        return array_values(array_filter([
+            self::countLabel($deliverable->evidences()->count(), 'evidencia', 'evidencias'),
+        ]));
+    }
+
+    /**
      * Las evidencias quedan cubiertas de forma transitiva: dependen de
      * `deliverables`, nunca directo del periodo — si el periodo tiene
      * algún entregable, ya está bloqueado por esa cuenta, sin importar
@@ -201,6 +220,21 @@ class CatalogDeletionChecker
     public static function blockingMessageForCrossCuttingCommitment(CrossCuttingCommitment $commitment): ?string
     {
         return self::blockingMessage(self::blockersForCrossCuttingCommitment($commitment), 'lo');
+    }
+
+    /**
+     * Sin sugerencia de "desactivar": un entregable no tiene ese
+     * interruptor (su estado es Borrador/Publicado, no activo/inactivo).
+     */
+    public static function blockingMessageForDeliverable(Deliverable $deliverable): ?string
+    {
+        $blockers = self::blockersForDeliverable($deliverable);
+
+        if ($blockers === []) {
+            return null;
+        }
+
+        return 'No se puede eliminar: tiene '.implode(' y ', $blockers).'.';
     }
 
     /**

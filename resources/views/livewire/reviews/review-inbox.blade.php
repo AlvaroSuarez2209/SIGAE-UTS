@@ -1,4 +1,6 @@
 <div>
+    <x-reviews-tabs active="inbox" />
+
     <h1 class="mb-6 page-title">Bandeja de revisión</h1>
 
     <p class="section-subtitle">

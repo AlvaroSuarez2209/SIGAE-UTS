@@ -5,13 +5,10 @@ namespace App\Policies;
 use App\Enums\RoleName;
 use App\Models\DeliverableTemplate;
 use App\Models\User;
-use App\Policies\Concerns\OnlyAdministratorDeletes;
 use App\Services\LeadershipScope;
 
 class DeliverableTemplatePolicy
 {
-    use OnlyAdministratorDeletes;
-
     public function create(User $user): bool
     {
         if ($user->hasAnyRole([RoleName::Administrator, RoleName::Coordination])) {
@@ -37,6 +34,32 @@ class DeliverableTemplatePolicy
     {
         if ($user->hasAnyRole([RoleName::Administrator, RoleName::Coordination])) {
             return true;
+        }
+
+        if ($user->hasRole(RoleName::Leader)) {
+            return $template->created_by === $user->id && LeadershipScope::hasAnyVigenteLeadership($user);
+        }
+
+        return false;
+    }
+
+    /**
+     * Ajuste de permisos (líder en Entregables/Plantillas, punto 2):
+     * Coordinación sigue sin poder eliminar (mismo comportamiento que
+     * hoy), el líder solo sobre las suyas propias, con el mismo
+     * criterio de autoría+ámbito vigente que update().
+     */
+    public function delete(User $user, DeliverableTemplate $template): bool
+    {
+        if ($user->hasRole(RoleName::Administrator)) {
+            return true;
+        }
+
+        // Coordinación nunca pudo eliminar (sin cambios) — se comprueba
+        // antes que el rol Líder para que un usuario con los 2 roles a
+        // la vez nunca pueda eliminar por esta vía.
+        if ($user->hasRole(RoleName::Coordination)) {
+            return false;
         }
 
         if ($user->hasRole(RoleName::Leader)) {

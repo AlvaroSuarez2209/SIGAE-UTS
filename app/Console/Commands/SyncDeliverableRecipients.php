@@ -3,7 +3,9 @@
 namespace App\Console\Commands;
 
 use App\Enums\AcademicPeriodStatus;
+use App\Enums\DeliverableEmploymentRuleType;
 use App\Enums\DeliverableStatus;
+use App\Enums\EmploymentType;
 use App\Models\Deliverable;
 use App\Models\TeacherAssignment;
 use App\Models\User;
@@ -22,7 +24,7 @@ use Illuminate\Console\Command;
  * Por defecto es de solo lectura (--dry-run implícito); --apply agrega
  * los destinatarios faltantes (nunca quita ninguno — la desactivación o
  * el borrado de asignaciones queda fuera de este lote) y marca
- * recipient_mode='all' únicamente cuando el entregable no tiene ningún
+ * recipient_mode='activity_hours' únicamente cuando el entregable no tiene ningún
  * destinatario "sobrante" (alguien que ya no está asignado) — si lo
  * tiene, no hay forma confiable de saber si nació en modo "todos" o
  * "específico" a partir solo del estado actual, así que se deja como
@@ -51,31 +53,42 @@ class SyncDeliverableRecipients extends Command
                 AcademicPeriodStatus::Planning->value,
                 AcademicPeriodStatus::Active->value,
             ]))
-            ->with(['activity', 'academicPeriod', 'recipients'])
+            ->with(['activity', 'academicPeriod', 'recipients', 'employmentRules'])
             ->get();
 
         $rows = [];
         $touched = 0;
 
         foreach ($deliverables as $deliverable) {
-            $assignedUserIds = TeacherAssignment::query()
+            $assignedUsers = TeacherAssignment::query()
                 ->where('activity_id', $deliverable->activity_id)
                 ->where('academic_period_id', $deliverable->academic_period_id)
                 ->with('user')
                 ->get()
                 ->pluck('user')
                 ->unique('id')
-                ->filter(fn (User $user) => $user->isEligibleRecipientOf($deliverable->is_intersemester, $deliverable->opens_at, $deliverable->due_at))
-                ->pluck('id');
+                ->filter(fn (User $user) => $user->isEligibleRecipientOf($deliverable->is_intersemester, $deliverable->opens_at, $deliverable->due_at));
 
+            // Prompt 4 (quién entrega), RF3/RF7: mismo criterio que
+            // TeacherAssignmentObserver — sin vinculación, o "No aplica"
+            // para la suya, nunca se propone como "faltante".
+            $eligibleAssignedUsers = $assignedUsers->filter(function (User $user) use ($deliverable) {
+                if ($user->employment_type === null) {
+                    return false;
+                }
+
+                return $deliverable->ruleFor(EmploymentType::from($user->employment_type)) !== DeliverableEmploymentRuleType::NotApplicable;
+            });
+
+            $assignedUserIds = $eligibleAssignedUsers->pluck('id');
             $recipientUserIds = $deliverable->recipients->pluck('id');
 
-            $missing = $assignedUserIds->diff($recipientUserIds)->values();
+            $missingUsers = $eligibleAssignedUsers->whereNotIn('id', $recipientUserIds)->values();
             $extra = $recipientUserIds->diff($assignedUserIds)->values();
 
-            $wouldMarkAll = $extra->isEmpty() && $deliverable->recipient_mode !== 'all';
+            $wouldMarkAll = $extra->isEmpty() && $deliverable->recipient_mode !== 'activity_hours';
 
-            if ($missing->isEmpty() && ! $wouldMarkAll) {
+            if ($missingUsers->isEmpty() && ! $wouldMarkAll) {
                 continue;
             }
 
@@ -84,19 +97,23 @@ class SyncDeliverableRecipients extends Command
                 $deliverable->name,
                 $deliverable->activity->name,
                 $deliverable->academicPeriod->name,
-                $missing->count(),
+                $missingUsers->count(),
                 $extra->count(),
                 $wouldMarkAll ? 'sí' : 'no',
             ];
 
             if ($apply) {
-                if ($missing->isNotEmpty()) {
-                    $deliverable->recipients()->syncWithoutDetaching($missing->all());
-                    $deliverable->ensureEvidencesForRecipients($missing->all());
+                if ($missingUsers->isNotEmpty()) {
+                    $pivotData = $missingUsers->mapWithKeys(fn (User $user) => [
+                        $user->id => ['is_mandatory' => $deliverable->ruleFor(EmploymentType::from($user->employment_type)) === DeliverableEmploymentRuleType::Mandatory],
+                    ])->all();
+
+                    $deliverable->recipients()->syncWithoutDetaching($pivotData);
+                    $deliverable->ensureEvidencesForRecipients(array_keys($pivotData));
                 }
 
                 if ($wouldMarkAll) {
-                    $deliverable->update(['recipient_mode' => 'all']);
+                    $deliverable->update(['recipient_mode' => 'activity_hours']);
                 }
 
                 $touched++;

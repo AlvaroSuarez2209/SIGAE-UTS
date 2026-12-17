@@ -4,13 +4,18 @@ namespace App\Livewire\Evidence;
 
 use App\Enums\EvidenceStatus;
 use App\Enums\EvidenceType;
+use App\Enums\ExemptionReason;
+use App\Enums\ExemptionRequestStatus;
 use App\Enums\ReviewDecision;
 use App\Enums\RoleName;
 use App\Models\AuditLog;
+use App\Models\DeliverableReferenceFile;
 use App\Models\Evidence;
 use App\Models\EvidenceFile;
+use App\Models\ExemptionRequest;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\Rule;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Url;
 use Livewire\Component;
@@ -52,6 +57,24 @@ class EvidenceWorkspace extends Component
     public string $submissionError = '';
 
     public string $exemptionJustification = '';
+
+    /**
+     * RF19: motivo obligatorio para que Administración/Coordinación
+     * reviertan una exención ya aprobada — distinto de
+     * $exemptionJustification (el motivo de marcarla, no el de quitarla).
+     */
+    public string $removeExemptionReason = '';
+
+    /**
+     * RF1-RF3: formulario de SOLICITUD del propio docente dueño — nunca
+     * marca la evidencia como exenta de inmediato (ver requestExemption()
+     * más abajo, que solo crea un ExemptionRequest Pendiente).
+     */
+    public ?string $requestReason = null;
+
+    public string $requestJustification = '';
+
+    public $requestSupportFile = null;
 
     public function mount(Evidence $evidence): void
     {
@@ -454,6 +477,13 @@ class EvidenceWorkspace extends Component
         session()->flash('status', 'Evidencia enviada correctamente.');
     }
 
+    /**
+     * Prompt 3 (la exención debe ser validada), RF20: exclusivo de
+     * Administración/Coordinación marcando la evidencia de OTRO docente —
+     * EvidencePolicy::markExempt() ya no permite que el propio dueño se
+     * marque exento de un clic (ver requestExemption() más abajo, su
+     * reemplazo).
+     */
     public function markExempt(): void
     {
         Gate::authorize('markExempt', $this->evidence);
@@ -461,8 +491,14 @@ class EvidenceWorkspace extends Component
         $this->validate([
             'exemptionJustification' => ['required', 'string', 'max:2000'],
         ], [
-            'exemptionJustification.required' => 'Explica por qué no puedes realizar esta entrega.',
+            'exemptionJustification.required' => 'Explica por qué el docente no puede realizar esta entrega.',
         ]);
+
+        // Una decisión directa de Administración/Coordinación resuelve
+        // cualquier solicitud que hubiera quedado pendiente sobre esta
+        // misma evidencia — si no, quedaría "Pendiente" para siempre, sin
+        // que nadie vuelva a decidirla (ver ExemptionRequestIndex).
+        ExemptionRequest::pendingFor($this->evidence)?->withdraw();
 
         $this->evidence->markExempt($this->exemptionJustification);
         $this->exemptionJustification = '';
@@ -471,14 +507,112 @@ class EvidenceWorkspace extends Component
         session()->flash('status', 'Evidencia marcada como exenta.');
     }
 
+    /**
+     * RF19: exclusivo de Administración/Coordinación; motivo obligatorio.
+     */
     public function removeExemption(): void
     {
         Gate::authorize('removeExemption', $this->evidence);
 
-        $this->evidence->removeExemption();
+        $this->validate([
+            'removeExemptionReason' => ['required', 'string', 'max:2000'],
+        ], [
+            'removeExemptionReason.required' => 'Explica por qué se revierte esta exención.',
+        ]);
+
+        $this->evidence->removeExemption($this->removeExemptionReason);
+        $this->removeExemptionReason = '';
         $this->evidence->refresh();
 
-        session()->flash('status', 'Exención retirada; la evidencia vuelve a estar pendiente.');
+        session()->flash('status', 'Exención retirada.');
+    }
+
+    /**
+     * RF1-RF3: el docente dueño pide la exención — nunca queda Exenta de
+     * inmediato, solo crea una solicitud Pendiente que decide quien
+     * corresponda (ver App\Services\Exemptions\ExemptionDeciderResolver y
+     * Livewire\Reviews\ExemptionRequestIndex). El soporte es obligatorio
+     * solo para maestría/doctorado (RF3, ver
+     * ExemptionReason::requiresSupport()).
+     */
+    public function requestExemption(): void
+    {
+        Gate::authorize('requestExemption', $this->evidence);
+
+        $reason = ExemptionReason::tryFrom($this->requestReason ?? '');
+
+        $this->validate([
+            'requestReason' => ['required', Rule::enum(ExemptionReason::class)],
+            'requestJustification' => ['required', 'string', 'max:2000'],
+            'requestSupportFile' => [
+                $reason?->requiresSupport() ? 'required' : 'nullable',
+                'file',
+                'max:'.(DeliverableReferenceFile::MAX_FILE_SIZE_MB * 1024),
+                'mimes:'.implode(',', DeliverableReferenceFile::ALLOWED_TYPES),
+            ],
+        ], [
+            'requestReason.required' => 'Selecciona un motivo.',
+            'requestJustification.required' => 'Explica por qué no puedes realizar esta entrega.',
+            'requestSupportFile.required' => 'El soporte es obligatorio para este motivo.',
+        ]);
+
+        $attributes = [
+            'evidence_id' => $this->evidence->id,
+            'reason' => $reason,
+            'justification' => $this->requestJustification,
+            'status' => ExemptionRequestStatus::Pending,
+        ];
+
+        if ($this->requestSupportFile) {
+            $storedPath = $this->requestSupportFile->store('exemption-requests/'.$this->evidence->id, config('filesystems.attachments_disk'));
+
+            $attributes['support_original_name'] = $this->requestSupportFile->getClientOriginalName();
+            $attributes['support_stored_name'] = basename($storedPath);
+            $attributes['support_disk_path'] = $storedPath;
+            $attributes['support_mime_type'] = $this->requestSupportFile->getMimeType();
+            $attributes['support_size_bytes'] = $this->requestSupportFile->getSize();
+        }
+
+        // RF5/doble clic: Gate::authorize() de arriba ya comprobó que no
+        // había otra Pendiente, pero esa lectura y este insert no son
+        // atómicos entre sí — dos envíos casi simultáneos (doble clic, o
+        // dos pestañas) podían pasar ambos el chequeo y toparse recién
+        // aquí con el índice único parcial de la migración. Se captura esa
+        // única causa posible de UniqueConstraintViolationException (nunca
+        // otra) y se convierte en el mismo error de formulario que ya
+        // vería un segundo intento algo más lento.
+        try {
+            $request = ExemptionRequest::create($attributes);
+        } catch (\Illuminate\Database\UniqueConstraintViolationException $e) {
+            $this->addError('requestJustification', 'Ya existe una solicitud pendiente para esta evidencia.');
+
+            return;
+        }
+
+        AuditLog::record('exemption_requested', $request, [
+            'evidence_id' => $this->evidence->id,
+            'reason' => $reason->value,
+        ]);
+
+        $this->requestReason = null;
+        $this->requestJustification = '';
+        $this->requestSupportFile = null;
+        $this->evidence->refresh();
+
+        session()->flash('status', 'Solicitud de exención enviada. Mientras se aprueba, sigues obligado a entregar.');
+    }
+
+    /**
+     * RF6: el docente puede retirar su propia solicitud mientras siga
+     * Pendiente.
+     */
+    public function withdrawExemptionRequest(): void
+    {
+        Gate::authorize('withdrawExemptionRequest', $this->evidence);
+
+        ExemptionRequest::pendingFor($this->evidence)?->withdraw();
+
+        session()->flash('status', 'Solicitud de exención retirada.');
     }
 
     /**
@@ -494,6 +628,25 @@ class EvidenceWorkspace extends Component
     {
         return auth()->id() === $this->evidence->user_id
             || auth()->user()->hasAnyRole([RoleName::Administrator, RoleName::Coordination]);
+    }
+
+    /**
+     * RF4/RF18: la solicitud Pendiente de esta evidencia (si hay una) y la
+     * última ya decidida/retirada (para mostrar la observación de un
+     * rechazo previo, RF18) — como mucho una está Pendiente a la vez
+     * (RF5), así que no hace falta traer más de una de cada.
+     */
+    public function pendingExemptionRequest(): ?ExemptionRequest
+    {
+        return ExemptionRequest::pendingFor($this->evidence);
+    }
+
+    public function latestResolvedExemptionRequest(): ?ExemptionRequest
+    {
+        return ExemptionRequest::where('evidence_id', $this->evidence->id)
+            ->where('status', '!=', ExemptionRequestStatus::Pending)
+            ->latest('id')
+            ->first();
     }
 
     /**
@@ -544,6 +697,7 @@ class EvidenceWorkspace extends Component
             'deliverable.academicPeriod',
             'deliverable.activity.component',
             'deliverable.crossCuttingCommitment',
+            'deliverable.recipients',
             'currentVersion.files',
             'currentVersion.links',
             'versions.files',
@@ -557,6 +711,9 @@ class EvidenceWorkspace extends Component
             'allowed' => $this->allowedTypes(),
             'canManageExemptionByRole' => $this->canManageExemptionByRole(),
             'referenceFiles' => $this->evidence->deliverable->activeReferenceFiles()->get(),
+            'pendingExemptionRequest' => $this->pendingExemptionRequest(),
+            'latestResolvedExemptionRequest' => $this->latestResolvedExemptionRequest(),
+            'exemptionReasons' => ExemptionReason::cases(),
         ])->title($this->evidence->deliverable->name);
     }
 }

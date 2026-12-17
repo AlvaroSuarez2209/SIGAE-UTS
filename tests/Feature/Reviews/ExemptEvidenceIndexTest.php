@@ -413,7 +413,7 @@ class ExemptEvidenceIndexTest extends TestCase
 
         $this->actingAs($admin);
         $evidence->markExempt('Primera razón.');
-        $evidence->removeExemption();
+        $evidence->removeExemption('Ya no aplica.');
         $evidence->markExempt('Segunda razón.');
 
         $html = Livewire::actingAs($leader)->test(ExemptEvidenceIndex::class)

@@ -41,6 +41,15 @@ class ActivityIndex extends LivewireComponent
 
     public bool $is_active = true;
 
+    /**
+     * Prompt 2 (líderes por actividad y orden de revisión), RF10: PAD,
+     * Capacitación y Preparación de clase van directo a la coordinación
+     * — guardado como una opción de la actividad (no con nombres fijos
+     * en el código), para que cualquier otra actividad sin líder (p. ej.
+     * hoy Tutorías) pueda marcarse igual sin tocar código.
+     */
+    public bool $no_leader = false;
+
     public string $search = '';
 
     public string $statusFilter = '';
@@ -75,7 +84,7 @@ class ActivityIndex extends LivewireComponent
 
     public function openCreate(): void
     {
-        $this->reset(['editing', 'name', 'names', 'pendingName', 'component_id', 'subcomponent_id', 'description', 'is_mandatory', 'is_active']);
+        $this->reset(['editing', 'name', 'names', 'pendingName', 'component_id', 'subcomponent_id', 'description', 'is_mandatory', 'is_active', 'no_leader']);
         $this->resetValidation();
         $this->is_mandatory = true;
         $this->is_active = true;
@@ -92,6 +101,7 @@ class ActivityIndex extends LivewireComponent
         $this->description = (string) $activity->description;
         $this->is_mandatory = $activity->is_mandatory;
         $this->is_active = $activity->is_active;
+        $this->no_leader = $activity->no_leader;
         $this->showModal = true;
     }
 
@@ -102,7 +112,7 @@ class ActivityIndex extends LivewireComponent
      */
     public function closeModal(): void
     {
-        $this->reset(['editing', 'name', 'names', 'pendingName', 'component_id', 'subcomponent_id', 'description', 'is_mandatory', 'is_active']);
+        $this->reset(['editing', 'name', 'names', 'pendingName', 'component_id', 'subcomponent_id', 'description', 'is_mandatory', 'is_active', 'no_leader']);
         $this->resetValidation();
         $this->showModal = false;
     }
@@ -123,6 +133,7 @@ class ActivityIndex extends LivewireComponent
                 'description' => ['nullable', 'string', 'max:2000'],
                 'is_mandatory' => ['boolean'],
                 'is_active' => ['boolean'],
+                'no_leader' => ['boolean'],
             ]);
 
             $data['description'] = $data['description'] ?: null;
@@ -192,6 +203,7 @@ class ActivityIndex extends LivewireComponent
                     'description' => null,
                     'is_mandatory' => $this->is_mandatory,
                     'is_active' => $this->is_active,
+                    'no_leader' => $this->no_leader,
                 ]);
             }
         });

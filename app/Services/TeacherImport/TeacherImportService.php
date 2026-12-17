@@ -439,10 +439,11 @@ class TeacherImportService
             }
         }
 
-        // Fase C: fechas de vinculación — mismo criterio "opcional, nunca
-        // borra si se deja en blanco" que tipo_vinculacion, pero
-        // obligatorias (ambas) cuando la fila resuelve a un tipo de 4
-        // meses, mismo criterio que UserForm::employmentTypeRequiresDates().
+        // Fase C (ampliado en el prompt 4 a Cátedra): fechas de vinculación
+        // — mismo criterio "opcional, nunca borra si se deja en blanco" que
+        // tipo_vinculacion, pero obligatorias (ambas) cuando la fila resuelve
+        // a un tipo "con fechas" (4 meses o Cátedra), mismo criterio que
+        // UserForm::employmentTypeRequiresDates().
         $employmentStartsAtRaw = $data[self::EMPLOYMENT_STARTS_AT_HEADER];
         $employmentEndsAtRaw = $data[self::EMPLOYMENT_ENDS_AT_HEADER];
         $employmentStartsAtProvided = $employmentStartsAtRaw !== '';
@@ -471,9 +472,9 @@ class TeacherImportService
             $errors[] = 'La fecha de fin de vinculación no puede ser anterior a la fecha de inicio.';
         }
 
-        if ($resolvedEmploymentType !== null && EmploymentType::from($resolvedEmploymentType)->isFourMonth()
+        if ($resolvedEmploymentType !== null && EmploymentType::from($resolvedEmploymentType)->isDateBound()
             && (! $employmentStartsAtProvided || ! $employmentEndsAtProvided)) {
-            $errors[] = 'La vinculación de 4 meses requiere fecha de inicio y fecha de fin de vinculación.';
+            $errors[] = 'La vinculación de 4 meses o Cátedra requiere fecha de inicio y fecha de fin de vinculación.';
         }
 
         // Fase C: "¿Es líder?" — independiente del rol "Líder" de la

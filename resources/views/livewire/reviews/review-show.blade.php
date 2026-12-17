@@ -53,7 +53,7 @@
             @endif
         </div>
         <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
-            @if ($deliverable->is_mandatory)
+            @if ($evidence->isMandatoryForRecipient())
                 <span class="badge bg-status-warning-subtle text-sm text-status-warning">
                     Obligatoria{{ $deliverable->weight_percentage !== null ? ' ('.$deliverable->weight_percentage.'%)' : '' }}
                 </span>

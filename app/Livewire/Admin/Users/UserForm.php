@@ -104,12 +104,13 @@ class UserForm extends Component
     }
 
     /**
-     * Fase B: solo los tipos de 4 meses exigen fechas de vinculación —
-     * para los demás (incluido "Sin definir") son opcionales.
+     * Fase B (ampliado en el prompt 4 a Cátedra): solo los tipos "con
+     * fechas" (EmploymentType::isDateBound()) exigen fechas de vinculación
+     * — para los demás (incluido "Sin definir") son opcionales.
      */
     public function employmentTypeRequiresDates(): bool
     {
-        return EmploymentType::tryFrom($this->employment_type)?->isFourMonth() ?? false;
+        return EmploymentType::tryFrom($this->employment_type)?->isDateBound() ?? false;
     }
 
     /**
@@ -272,10 +273,19 @@ class UserForm extends Component
             $userData['password'] = Hash::make($data['password']);
         }
 
+        // RF15: aviso a quien asignó a este revisor, solo si esta edición
+        // lo desactiva (nunca al crear ni al dejarlo activo) — mismo
+        // criterio que UserIndex::toggleActive().
+        $wasActiveReviewer = $this->user && $this->user->is_active && ! $userData['is_active'];
+
         if ($this->user) {
             $this->user->update($userData);
         } else {
             $this->user = User::create($userData);
+        }
+
+        if ($wasActiveReviewer) {
+            $this->user->notifyAssignersOfReviewerDeactivation();
         }
 
         $roleIds = Role::whereIn('name', $data['selectedRoles'])->pluck('id');

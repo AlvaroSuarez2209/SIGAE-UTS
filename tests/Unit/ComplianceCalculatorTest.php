@@ -25,10 +25,24 @@ class ComplianceCalculatorTest extends TestCase
         ]);
     }
 
+    /**
+     * Prompt 4 (quién entrega): forUser() ahora lee la obligatoriedad por
+     * destinatario (Deliverable::recipientIsMandatory(), pivot
+     * deliverable_recipients), no la columna Deliverable::is_mandatory —
+     * hace falta esta fila explícita cuando un test quiere un destinatario
+     * "opcional" sin evidencia (evidenceFor()/EvidenceFactory la crean
+     * "obligatoria" por defecto, ver EvidenceFactory::configure()).
+     */
+    private function recipientOf(User $user, Deliverable $deliverable, bool $isMandatory): void
+    {
+        $deliverable->recipients()->syncWithoutDetaching([$user->id => ['is_mandatory' => $isMandatory]]);
+    }
+
     public function test_returns_null_percentage_when_there_are_no_mandatory_deliverables(): void
     {
         $user = User::factory()->create();
         $optional = Deliverable::factory()->create(['is_mandatory' => false]);
+        $this->recipientOf($user, $optional, false);
 
         $result = ComplianceCalculator::forUser($user, new Collection([$optional]));
 
@@ -91,6 +105,7 @@ class ComplianceCalculatorTest extends TestCase
         $user = User::factory()->create();
         $mandatory = Deliverable::factory()->create(['is_mandatory' => true, 'weight_percentage' => null]);
         $optional = Deliverable::factory()->create(['is_mandatory' => false, 'weight_percentage' => null]);
+        $this->recipientOf($user, $optional, false);
 
         $this->evidenceFor($user, $mandatory, EvidenceStatus::Approved);
         // El opcional queda sin ninguna evidencia aprobada; no debería bajar el %.

@@ -2,7 +2,9 @@
 
 namespace App\Livewire\Deliverables;
 
+use App\Enums\DeliverableEmploymentRuleType;
 use App\Enums\DeliverableStatus;
+use App\Enums\EmploymentType;
 use App\Enums\EvidenceType;
 use App\Enums\PeriodicityType;
 use App\Enums\RoleName;
@@ -17,7 +19,10 @@ use App\Models\DeliverableTemplate;
 use App\Models\Subcomponent;
 use App\Models\User;
 use App\Rules\HttpUrl;
+use App\Services\Deliverables\RecipientResolver;
 use App\Services\LeadershipScope;
+use App\Services\Reviews\ReviewerDistributor;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
@@ -87,7 +92,32 @@ class DeliverableForm extends Component
      */
     public string $reference_url = '';
 
-    public bool $is_mandatory = true;
+    /**
+     * Prompt 4 (quién entrega), RF3: reemplaza el único `is_mandatory` —
+     * matriz por vinculación (EmploymentType::value => 'mandatory'/
+     * 'optional'/'not_applicable'), igual para las 6 vinculaciones
+     * siempre presentes (ver defaultEmploymentRules()). Vive en el paso 5
+     * (Destinatarios), no en el 4: RF3 es "sobre la base [de
+     * destinatarios], definir por vinculación", no una propiedad suelta
+     * de la evidencia.
+     *
+     * @var array<string, string>
+     */
+    public array $employmentRules = [];
+
+    /**
+     * Prompt 5 (revisores asignados y reparto), RF9: nunca se muestra en
+     * este asistente (no es un paso del wizard) — solo guarda la
+     * propuesta de la plantilla elegida (ver updatedTemplateId()) para
+     * aplicarla UNA SOLA VEZ, al crear, en save(). Editar un entregable
+     * ya existente nunca toca sus revisores desde aquí: eso vive
+     * exclusivamente en App\Livewire\Deliverables\DeliverableReviewers.
+     *
+     * @var array<int>
+     */
+    public array $reviewerUserIds = [];
+
+    public ?string $reviewerSharingMode = null;
 
     /**
      * Segunda revisión de la directora, punto 5 (fase B): "Entrega del
@@ -115,7 +145,14 @@ class DeliverableForm extends Component
 
     public ?int $weight_percentage = null;
 
-    public string $recipient_mode = 'all';
+    /**
+     * Prompt 4 (quién entrega), RF2: 'activity_hours' (a, solo para
+     * scope_type 'activity' — docentes con horas en la actividad),
+     * 'all_active' (b, todos los docentes activos, cualquier scope_type) o
+     * 'specific' (c). Antes solo existían 'all'/'specific'; ver la
+     * migración de datos 2026_12_17_000005.
+     */
+    public string $recipient_mode = 'activity_hours';
 
     public array $recipient_ids = [];
 
@@ -205,7 +242,7 @@ class DeliverableForm extends Component
             $this->instructions = (string) $this->deliverable->instructions;
             $this->completion_criteria = (string) $this->deliverable->completion_criteria;
             $this->reference_url = (string) $this->deliverable->reference_url;
-            $this->is_mandatory = $this->deliverable->is_mandatory;
+            $this->employmentRules = $this->loadEmploymentRules($this->deliverable);
             $this->is_intersemester = $this->deliverable->is_intersemester;
             $this->periodicity_type = $this->deliverable->periodicity_type->value;
             $this->opens_at = $this->deliverable->opens_at->format('Y-m-d\TH:i');
@@ -217,12 +254,13 @@ class DeliverableForm extends Component
             $this->max_file_size_mb = $this->deliverable->max_file_size_mb;
             $this->weight_percentage = $this->deliverable->weight_percentage;
             $this->recipient_ids = $this->deliverable->recipients()->pluck('users.id')->all();
-            // Punto 11 de la revisión de la directora: antes esto siempre
-            // forzaba 'subset' al editar, sin importar el ámbito real —
-            // guardar sin tocar el radio habría degradado en silencio un
-            // entregable 'all' a 'specific' en normalizeData(). Ahora
-            // refleja el recipient_mode persistido.
-            $this->recipient_mode = $this->deliverable->recipient_mode === 'all' ? 'all' : 'subset';
+            // Prompt 4 (quién entrega): el recipient_mode persistido ya es
+            // directamente uno de los 3 valores reales ('activity_hours',
+            // 'all_active', 'specific') desde la migración de datos
+            // 2026_12_17_000005 — a diferencia del punto 11 de la revisión
+            // de la directora (ver historial), ya no hace falta traducir
+            // nada aquí.
+            $this->recipient_mode = $this->deliverable->recipient_mode;
             $this->periodLocked = in_array($this->deliverable->academicPeriod->status->value, ['closed', 'archived']);
             // Edición: los datos ya existen y son válidos (o el formulario
             // está bloqueado por completo si el periodo cerró), así que no
@@ -230,7 +268,18 @@ class DeliverableForm extends Component
             $this->maxStepReached = self::TOTAL_STEPS;
         } else {
             $this->periodicity_type = PeriodicityType::Single->value;
+            $this->employmentRules = $this->defaultEmploymentRules();
         }
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function loadEmploymentRules(Deliverable|DeliverableTemplate $source): array
+    {
+        return collect(EmploymentType::cases())
+            ->mapWithKeys(fn (EmploymentType $c) => [$c->value => $source->ruleFor($c)->value])
+            ->all();
     }
 
     /**
@@ -254,7 +303,7 @@ class DeliverableForm extends Component
             $this->completion_criteria = '';
             $this->reference_url = '';
             $this->inheritedReferenceFileIds = [];
-            $this->is_mandatory = $this->defaultIsMandatory();
+            $this->employmentRules = $this->defaultEmploymentRules();
             $this->is_intersemester = false;
             $this->periodicity_type = PeriodicityType::Single->value;
             $this->allowed_evidence_types = [];
@@ -262,6 +311,8 @@ class DeliverableForm extends Component
             $this->max_files = 1;
             $this->max_file_size_mb = 10;
             $this->weight_percentage = null;
+            $this->reviewerUserIds = [];
+            $this->reviewerSharingMode = null;
 
             return;
         }
@@ -284,7 +335,7 @@ class DeliverableForm extends Component
         // Cambiar de una plantilla a otra reemplaza por completo lo
         // heredado de la anterior — nunca se combinan.
         $this->inheritedReferenceFileIds = $template->activeReferenceFiles()->pluck('id')->all();
-        $this->is_mandatory = $template->is_mandatory;
+        $this->employmentRules = $this->loadEmploymentRules($template);
         $this->is_intersemester = $template->is_intersemester;
         $this->periodicity_type = $template->periodicity_type->value;
         $this->allowed_evidence_types = $template->allowed_evidence_types;
@@ -292,6 +343,8 @@ class DeliverableForm extends Component
         $this->max_files = $template->max_files;
         $this->max_file_size_mb = $template->max_file_size_mb;
         $this->weight_percentage = $template->weight_percentage;
+        $this->reviewerUserIds = $template->reviewers()->pluck('users.id')->all();
+        $this->reviewerSharingMode = $template->reviewer_sharing_mode;
     }
 
     public function removeInheritedReferenceFile(int $templateFileId): void
@@ -307,6 +360,13 @@ class DeliverableForm extends Component
         $this->cross_cutting_commitment_id = null;
         $this->recipient_ids = [];
         $this->resetErrorBag('recipient_ids');
+
+        // RF2: 'activity_hours' no existe para un compromiso transversal
+        // (no hay "horas en la actividad" que resolver) — mismo criterio
+        // que candidateTeachers().
+        if ($this->scope_type === 'cross_cutting' && $this->recipient_mode === 'activity_hours') {
+            $this->recipient_mode = 'all_active';
+        }
     }
 
     /**
@@ -347,7 +407,15 @@ class DeliverableForm extends Component
     {
         $this->recipient_ids = $this->pruneRecipientIdsToCandidates();
         $this->resetErrorBag('recipient_ids');
-        $this->is_mandatory = $this->defaultIsMandatory();
+
+        // Bug real (prompt 4, RF8): si ya hay una plantilla elegida, su
+        // matriz (cargada en updatedTemplateId()) es el valor inicial —
+        // igual que reference_url o $nameManuallyEdited, nunca la pisa un
+        // cambio posterior de actividad. Sin plantilla, sigue viniendo de
+        // la actividad (ver defaultEmploymentRules()).
+        if (! $this->template_id) {
+            $this->employmentRules = $this->defaultEmploymentRules();
+        }
 
         // Ajustes 15-dic, prompt 5: autocompleta "Nombre" con el de la
         // actividad elegida — nunca si el usuario ya lo editó a mano, o si
@@ -370,18 +438,25 @@ class DeliverableForm extends Component
     }
 
     /**
-     * Punto 4 de la revisión de la directora: el valor inicial de
-     * is_mandatory se toma de la actividad elegida (se puede editar después
-     * en el paso 4) — nunca al revés, ComplianceCalculator sigue sin leer
-     * Activity::is_mandatory (ver test de regresión en ComplianceCalculatorTest).
+     * Punto 4 de la revisión de la directora (ampliado en el prompt 4 a una
+     * matriz por vinculación): el valor inicial se toma de la actividad
+     * elegida (se puede editar después, por vinculación, en el paso 5) —
+     * nunca al revés, ComplianceCalculator sigue sin leer Activity::
+     * is_mandatory (ver test de regresión en ComplianceCalculatorTest). Las
+     * 6 vinculaciones parten del mismo valor sugerido; RF3 es justo lo que
+     * permite diferenciarlas después.
+     *
+     * @return array<string, string>
      */
-    private function defaultIsMandatory(): bool
+    private function defaultEmploymentRules(): array
     {
-        if ($this->scope_type === 'activity' && $this->activity_id) {
-            return Activity::find($this->activity_id)?->is_mandatory ?? true;
-        }
+        $isMandatory = $this->scope_type === 'activity' && $this->activity_id
+            ? (Activity::find($this->activity_id)?->is_mandatory ?? true)
+            : true;
 
-        return true;
+        $rule = $isMandatory ? DeliverableEmploymentRuleType::Mandatory->value : DeliverableEmploymentRuleType::Optional->value;
+
+        return collect(EmploymentType::cases())->mapWithKeys(fn (EmploymentType $c) => [$c->value => $rule])->all();
     }
 
     /**
@@ -439,25 +514,6 @@ class DeliverableForm extends Component
     }
 
     /**
-     * Ajuste de permisos (líder en Entregables/Plantillas), punto "rechaza
-     * en servidor cualquier destinatario fuera del ámbito": cierra un hueco
-     * general (no exclusivo del líder) — en modo "subset", $recipient_ids
-     * nunca se había comprobado contra candidateTeachers() al guardar, así
-     * que una petición manipulada podía fijar destinatarios ajenos a este
-     * ámbito (actividad + periodo). candidateTeachers() ya está acotado al
-     * ámbito elegido, así que esta intersección basta para rechazar
-     * cualquier id ajeno, sin necesidad de lógica aparte para el líder.
-     */
-    private function resolveRecipientIds(): array
-    {
-        $candidateIds = $this->candidateTeachers()->pluck('id')->all();
-
-        return $this->recipient_mode === 'all'
-            ? $candidateIds
-            : array_values(array_intersect($this->recipient_ids, $candidateIds));
-    }
-
-    /**
      * El aviso rojo de "no se puede publicar sin destinatarios" (punto 1
      * de la revisión de la directora) solo debe aparecer tras un intento
      * de publicar fallido — si el usuario cambia de modo antes de
@@ -487,13 +543,20 @@ class DeliverableForm extends Component
     /**
      * Sobre un archivo YA guardado (edición) — a diferencia de los
      * pendientes de arriba, esto actúa de inmediato (is_active = false +
-     * auditoría), no espera a save()/saveAsDraft(). No exige Gate propio:
-     * toda la pantalla ya está detrás de 'role:administrator,coordination'
-     * (routes/web.php), igual que el resto de las acciones de este
-     * componente.
+     * auditoría), no espera a save()/saveAsDraft(). Ajuste de permisos
+     * (líder en Entregables/Plantillas, punto 3): $referenceFile llega
+     * resuelto directo desde el id que mande la petición (wire:click), que
+     * el cliente puede manipular — nunca basta con que mount() ya haya
+     * autorizado 'update' una vez sobre $this->deliverable, hay que
+     * exigirlo de nuevo aquí Y comprobar que el archivo de verdad es de
+     * este entregable (si no, 403, aunque el usuario sí pueda editar OTRO
+     * entregable suyo).
      */
     public function removeReferenceFile(DeliverableReferenceFile $referenceFile): void
     {
+        Gate::authorize('update', $this->deliverable);
+        abort_if($referenceFile->deliverable_id !== $this->deliverable->id, 403);
+
         $this->deliverable->removeReferenceFile($referenceFile, auth()->user());
     }
 
@@ -509,32 +572,61 @@ class DeliverableForm extends Component
         return $user->hasRole(RoleName::Leader) && ! $user->hasAnyRole([RoleName::Administrator, RoleName::Coordination]);
     }
 
-    private function candidateTeachers()
+    /**
+     * Prompt 4 (quién entrega), RF2: la base de destinatarios depende del
+     * modo elegido, no solo del scope_type — 'activity_hours' (a, exige
+     * actividad+periodo elegidos) sigue siendo exclusiva de un entregable
+     * de actividad; 'all_active'/'specific' (b/c) usan la misma base
+     * (todos los docentes activos) para cualquiera de los dos scope_type,
+     * a diferencia de antes (donde un entregable de actividad SOLO podía
+     * resolver por horas). Fase B: la elegibilidad por fecha (4M/Cátedra,
+     * intersemestral) sigue aplicando sobre cualquier base.
+     */
+    private function candidateTeachers(): Collection
     {
-        if ($this->scope_type === 'activity' && $this->activity_id && $this->academic_period_id) {
+        if ($this->recipient_mode === 'activity_hours' && $this->scope_type === 'activity') {
+            if (! $this->activity_id || ! $this->academic_period_id) {
+                return collect();
+            }
+
             $teachers = User::whereHas('teacherAssignments', fn ($q) => $q
                 ->where('activity_id', $this->activity_id)
                 ->where('academic_period_id', $this->academic_period_id)
             )->orderByAccentInsensitive('name')->get();
-        } elseif ($this->scope_type === 'cross_cutting') {
-            $teachers = User::where('is_active', true)
-                ->whereHas('roles', fn ($q) => $q->where('name', RoleName::Teacher->value))
-                ->orderByAccentInsensitive('name')
-                ->get();
         } else {
-            return collect();
+            $teachers = RecipientResolver::allActiveTeachers();
         }
 
-        // Punto 5 (fase B): excluye en silencio a quien no sea elegible
-        // para este entregable (docente 4M fuera de fechas, o cualquier 4M
-        // si es "del intersemestral") — único punto de filtrado, del que
-        // dependen la lista de checkboxes del paso 5, pruneRecipientIdsToCandidates(),
-        // validateRecipients() y la resolución real en save()/saveAsDraft().
-        return $teachers->filter(fn (User $teacher) => $teacher->isEligibleRecipientOf(
-            $this->is_intersemester,
-            $this->opens_at ?: null,
-            $this->due_at ?: null,
-        ))->values();
+        return RecipientResolver::eligibleByDate($teachers, $this->is_intersemester, $this->opens_at ?: null, $this->due_at ?: null);
+    }
+
+    /**
+     * @return array<string, DeliverableEmploymentRuleType>
+     */
+    private function ruleMap(): array
+    {
+        return collect(EmploymentType::cases())->mapWithKeys(
+            fn (EmploymentType $c) => [$c->value => DeliverableEmploymentRuleType::from($this->employmentRules[$c->value] ?? 'mandatory')]
+        )->all();
+    }
+
+    /**
+     * RF3/RF4/RF6/RF7: aplica la matriz de vinculación sobre la base
+     * resuelta — en modo 'specific', la base es solo lo marcado en
+     * recipient_ids (intersecado contra candidateTeachers() para rechazar
+     * en servidor cualquier id ajeno al ámbito, mismo criterio que antes).
+     *
+     * @return array{included: Collection<int, array{user: User, is_mandatory: bool}>, excludedNotApplicable: Collection<int, User>, excludedNoEmploymentType: Collection<int, User>}
+     */
+    private function resolveRecipients(): array
+    {
+        $candidates = $this->candidateTeachers();
+
+        $pool = $this->recipient_mode === 'specific'
+            ? $candidates->whereIn('id', $this->recipient_ids)->values()
+            : $candidates;
+
+        return RecipientResolver::applyEmploymentMatrix($pool, fn (EmploymentType $type) => $this->ruleMap()[$type->value]);
     }
 
     /**
@@ -580,7 +672,6 @@ class DeliverableForm extends Component
                 'max_files' => ['required', 'integer', 'min:1', 'max:20'],
                 'max_file_size_mb' => ['required', 'integer', 'min:1', 'max:100'],
                 'weight_percentage' => ['nullable', 'integer', 'min:1', 'max:100'],
-                'is_mandatory' => ['boolean'],
                 'is_intersemester' => ['boolean'],
             ],
             default => [],
@@ -615,14 +706,23 @@ class DeliverableForm extends Component
     {
         $this->resetErrorBag('recipient_ids');
 
-        if ($this->recipient_mode === 'subset' && empty($this->recipient_ids)) {
+        if ($this->recipient_mode === 'specific' && empty($this->recipient_ids)) {
             $this->addError('recipient_ids', 'Selecciona al menos un docente destinatario.');
 
             return false;
         }
 
-        if ($this->recipient_mode === 'all' && $this->candidateTeachers()->isEmpty()) {
+        if ($this->recipient_mode !== 'specific' && $this->candidateTeachers()->isEmpty()) {
             $this->addError('recipient_ids', 'Todavía no hay ningún docente que cumpla este ámbito; no se puede publicar sin destinatarios. Puedes guardarlo como borrador mientras tanto.');
+
+            return false;
+        }
+
+        // RF3/RF7: aunque haya candidatos, la matriz (No aplica) o la
+        // falta de vinculación pueden dejar la resolución final vacía —
+        // mismo aviso de "no se puede publicar sin destinatarios".
+        if ($this->resolveRecipients()['included']->isEmpty()) {
+            $this->addError('recipient_ids', 'Ningún docente de este ámbito queda incluido con la matriz de vinculación actual; no se puede publicar sin destinatarios.');
 
             return false;
         }
@@ -732,14 +832,23 @@ class DeliverableForm extends Component
         $data['closes_at'] = $data['closes_at'] ?: null;
         $data['allowed_file_types'] = $data['allowed_file_types'] ?: null;
         $data['deliverable_template_id'] = $this->template_id;
-        // Punto 11 de la revisión de la directora: persiste el ámbito real
-        // ('all' = todos los docentes que cumplan el ámbito en cada
-        // momento) para que TeacherAssignmentObserver sepa a qué
-        // entregables sumar un docente nuevo sin que nadie reabra el
-        // formulario. El property local sigue usando 'subset' (nombre del
-        // radio button del paso 5); se traduce aquí al vocabulario
-        // persistido ('all'/'specific').
-        $data['recipient_mode'] = $this->recipient_mode === 'all' ? 'all' : 'specific';
+        // Ajuste de permisos (líder en Entregables/Plantillas, punto 1): se
+        // fija solo al crear (ver save()/saveAsDraft(), que llaman a esto
+        // antes de Deliverable::create()), nunca al editar — la autoría no
+        // cambia de dueño por el simple hecho de que otra persona con
+        // permiso (administrador/coordinación) lo edite después. Mismo
+        // criterio que TemplateForm::save().
+        if (! $this->deliverable) {
+            $data['created_by'] = auth()->id();
+        }
+        // Punto 11 de la revisión de la directora (ampliado en el prompt 4
+        // a 3 valores): persiste el ámbito real para que
+        // TeacherAssignmentObserver sepa a qué entregables sumar un
+        // docente nuevo sin que nadie reabra el formulario. 'activity_hours'
+        // nunca aplica a un compromiso transversal (ver updatedScopeType()).
+        $data['recipient_mode'] = $this->scope_type === 'cross_cutting' && $this->recipient_mode === 'activity_hours'
+            ? 'all_active'
+            : $this->recipient_mode;
         unset($data['scope_type']);
 
         return $data;
@@ -781,14 +890,16 @@ class DeliverableForm extends Component
         // selección" — saveAsDraft() nunca escribía recipient_ids en
         // deliverable_recipients (solo save() lo hacía), así que
         // mount() siempre la encontraba vacía al reabrir. Se sincroniza
-        // igual que en save() (mismo criterio: "all" resuelve a quienes
-        // cumplen el ámbito ahora), pero sin ensureEvidencesForRecipients()
+        // igual que en save() (mismo criterio: la base se resuelve a
+        // quienes cumplen el ámbito ahora), pero sin ensureEvidencesForRecipients()
         // — eso sigue siendo exclusivo de la publicación real, para que
         // ningún docente vea ni pueda actuar sobre nada mientras el
         // entregable siga en Borrador.
-        $recipientIds = $this->resolveRecipientIds();
+        $this->syncRecipientsAndRules();
 
-        $this->deliverable->recipients()->sync($recipientIds);
+        if ($isNewDeliverable) {
+            $this->applyReviewerProposalFromTemplate();
+        }
 
         $this->persistNewReferenceFiles();
         $this->copyReferenceFileFromTemplate($isNewDeliverable);
@@ -831,10 +942,13 @@ class DeliverableForm extends Component
             $this->deliverable = Deliverable::create($data);
         }
 
-        $recipientIds = $this->resolveRecipientIds();
+        $recipientIds = $this->syncRecipientsAndRules();
 
-        $this->deliverable->recipients()->sync($recipientIds);
         $this->deliverable->ensureEvidencesForRecipients($recipientIds);
+
+        if ($isNewDeliverable) {
+            $this->applyReviewerProposalFromTemplate();
+        }
 
         $this->persistNewReferenceFiles();
         $this->copyReferenceFileFromTemplate($isNewDeliverable);
@@ -842,6 +956,54 @@ class DeliverableForm extends Component
         session()->flash('status', 'Entregable guardado correctamente.');
 
         $this->redirect($this->deliverablesIndexUrl(), navigate: false);
+    }
+
+    /**
+     * RF3/RF5: reemplaza siempre el juego completo de destinatarios (con su
+     * is_mandatory ya resuelto por la matriz) y de reglas por vinculación —
+     * mismo criterio que antes (sync() nunca hace un merge parcial).
+     * Devuelve los ids de los destinatarios reales (los "No aplica"/sin
+     * vinculación nunca entran aquí) para ensureEvidencesForRecipients().
+     *
+     * @return list<int>
+     */
+    private function syncRecipientsAndRules(): array
+    {
+        $resolved = $this->resolveRecipients();
+
+        $pivotData = $resolved['included']->mapWithKeys(
+            fn (array $row) => [$row['user']->id => ['is_mandatory' => $row['is_mandatory']]]
+        )->all();
+
+        $this->deliverable->recipients()->sync($pivotData);
+        $this->deliverable->syncEmploymentRules($this->ruleMap());
+
+        return array_keys($pivotData);
+    }
+
+    /**
+     * Prompt 5 (revisores asignados y reparto), RF9: aplica la propuesta
+     * de la plantilla (si trajo alguna) al pool del entregable recién
+     * creado — llamado DESPUÉS de syncRecipientsAndRules(), para que en
+     * modo Repartido ya exista el juego real de destinatarios sobre el
+     * que distribuir. Sin propuesta (plantilla sin revisores, o creado
+     * sin plantilla), no hace nada: el entregable nace sin revisor
+     * asignado (RF16), igual que siempre.
+     */
+    private function applyReviewerProposalFromTemplate(): void
+    {
+        if ($this->reviewerUserIds === []) {
+            return;
+        }
+
+        $pool = User::whereIn('id', $this->reviewerUserIds)->get();
+        $recipientReviewerMap = [];
+
+        if ($this->reviewerSharingMode === 'split') {
+            $recipientReviewerMap = ReviewerDistributor::distributeEvenly($this->deliverable->recipients, $pool);
+        }
+
+        $this->deliverable->saveReviewers($this->reviewerUserIds, $this->reviewerSharingMode, $recipientReviewerMap, auth()->user());
     }
 
     /**
@@ -967,6 +1129,11 @@ class DeliverableForm extends Component
                 ? DeliverableReferenceFile::whereIn('id', $this->inheritedReferenceFileIds)->get()
                 : collect(),
             'candidateTeachers' => $this->candidateTeachers(),
+            // RF6: obligatorios/opcionales/no aplica + lista nombre y
+            // vinculación, antes de guardar o publicar (pasos 5 y 6).
+            'resolvedRecipients' => $this->resolveRecipients(),
+            'employmentTypeOptions' => EmploymentType::cases(),
+            'employmentRuleOptions' => DeliverableEmploymentRuleType::cases(),
             'totalSteps' => self::TOTAL_STEPS,
         ])->title($this->deliverable ? 'Editar entregable' : 'Nuevo entregable');
     }

@@ -46,7 +46,11 @@
                         <td class="table-cell text-text-secondary">
                             {{ $leadership->programUnit->name }}
                             @if ($leadership->activity)
-                                <span class="block text-xs text-text-secondary">Solo: {{ $leadership->activity->name }}</span>
+                                <span class="block text-xs text-text-secondary">Solo actividad: {{ $leadership->activity->name }}</span>
+                            @elseif ($leadership->subcomponent)
+                                <span class="block text-xs text-text-secondary">Solo subcomponente: {{ $leadership->subcomponent->name }}</span>
+                            @elseif ($leadership->component)
+                                <span class="block text-xs text-text-secondary">Solo componente: {{ $leadership->component->name }}</span>
                             @else
                                 <span class="block text-xs text-text-secondary">Todo el programa</span>
                             @endif
@@ -73,7 +77,7 @@
                                     />
                                 @endunless
                                 @php
-                                    $scopeKey = "{$leadership->program_unit_id}|{$leadership->activity_id}|{$leadership->academic_period_id}";
+                                    $scopeKey = \App\Livewire\Leaderships\LeadershipIndex::scopeKey($leadership);
                                     $periodIsOpen = in_array($leadership->academicPeriod->status->value, ['planning', 'active'], true);
                                     $isOpenRow = $leadership->ends_at === null;
                                     $replacementLabel = $isOpenRow ? 'Reemplazar líder' : (! $openScopeKeys->contains($scopeKey) ? 'Designar líder' : null);
@@ -99,6 +103,24 @@
         {{ $leaderships->links() }}
     </div>
 
+    @if ($periodFilter && $activitiesWithoutLeader->isNotEmpty())
+        <div class="card mt-6 p-4">
+            <h2 class="mb-2 text-sm font-semibold text-text-primary">Actividades sin líder</h2>
+            <p class="mb-3 text-xs text-text-secondary">
+                Estas actividades del periodo filtrado no tienen un líder vigente que las cubra: revisa la coordinación.
+            </p>
+            <ul class="divide-y divide-border-subtle text-sm">
+                @foreach ($activitiesWithoutLeader as $item)
+                    <li class="py-2 text-text-secondary">
+                        <span class="text-text-primary">{{ $item['activity']->name }}</span>
+                        — {{ $item['programUnit']->name }}
+                        <span class="block text-xs">revisa la coordinación</span>
+                    </li>
+                @endforeach
+            </ul>
+        </div>
+    @endif
+
     @if ($replaceTarget)
         @php
             $isReplacing = $replaceTarget->ends_at === null;
@@ -119,6 +141,10 @@
                     Ámbito: <strong>{{ $replaceTarget->programUnit->name }}</strong>
                     @if ($replaceTarget->activity)
                         — {{ $replaceTarget->activity->name }}
+                    @elseif ($replaceTarget->subcomponent)
+                        — {{ $replaceTarget->subcomponent->name }}
+                    @elseif ($replaceTarget->component)
+                        — {{ $replaceTarget->component->name }}
                     @else
                         — Todo el programa
                     @endif

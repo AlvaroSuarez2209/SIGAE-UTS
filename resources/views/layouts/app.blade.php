@@ -37,7 +37,11 @@
         $isTeacher = $user?->hasRole('teacher') ?? false;
         $isAdmin = $user?->hasRole(\App\Enums\RoleName::Administrator) ?? false;
         $isCoordination = $user?->hasAnyRole(['administrator', 'coordination']) ?? false;
-        $isReviewer = $user?->hasAnyRole(['administrator', 'coordination', 'leader']) ?? false;
+        // Prompt 5 (revisores asignados y reparto), RF2/RF17: un Docente
+        // sin ningún otro rol también ve "Revisión" en cuanto queda como
+        // revisor asignado de algo — ser revisor no depende de ningún rol.
+        $isReviewer = ($user?->hasAnyRole(['administrator', 'coordination', 'leader']) ?? false)
+            || ($user?->isAssignedReviewerOfAnything() ?? false);
         $isLeader = $user?->hasRole('leader') ?? false;
         $canSeeReports = $user?->hasAnyRole(['administrator', 'coordination', 'auditor']) ?? false;
         $canSeeAudit = $user?->hasAnyRole(['administrator', 'auditor']) ?? false;
@@ -52,6 +56,10 @@
                 'links' => collect([
                     $isTeacher ? ['route' => 'my-deliverables.index', 'label' => 'Mis entregables', 'icon' => 'document'] : null,
                     $isReviewer ? ['route' => 'reviews.index', 'label' => 'Revisión', 'icon' => 'inbox'] : null,
+                    // Prompt 5 (revisores asignados y reparto), RF20:
+                    // exclusiva de Coordinación/Administrador, igual que su
+                    // ruta — nunca para un líder, aunque también sea revisor.
+                    $isCoordination ? ['route' => 'reviews.workload', 'label' => 'Carga de revisores', 'icon' => 'chart-bar'] : null,
                     $isLeader ? ['route' => 'my-leadership.index', 'label' => 'Mi ámbito', 'icon' => 'shield-check'] : null,
                 ])->filter(),
             ],

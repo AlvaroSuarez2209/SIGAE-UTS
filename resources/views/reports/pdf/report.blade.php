@@ -300,7 +300,7 @@
                                 @if ($i === $statusIndex && ($tone = \App\Services\Reports\ReportTheme::statusTone((string) $value)))
                                     <span class="status-pill" style="background-color: {{ $tone['bg'] }}; color: {{ $tone['text'] }};">{{ $value }}</span>
                                 @else
-                                    {{ $value }}
+                                    {{ \App\Services\Reports\ReportTheme::displayValue($section['headings'][$i] ?? '', $value) }}
                                 @endif
                             </td>
                         @endforeach

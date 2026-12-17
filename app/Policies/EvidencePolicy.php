@@ -5,6 +5,7 @@ namespace App\Policies;
 use App\Enums\EvidenceStatus;
 use App\Enums\RoleName;
 use App\Models\Evidence;
+use App\Models\ExemptionRequest;
 use App\Models\User;
 
 class EvidencePolicy
@@ -40,33 +41,53 @@ class EvidencePolicy
     }
 
     /**
-     * Revisión del estado Exento (aclaración de la directora): el docente
-     * dueño de la evidencia se exime a sí mismo cuando otra prioridad le
-     * impide cumplir la entrega — ya no es solo una decisión
-     * administrativa institucional. Administrador/Coordinación mantienen
-     * la misma capacidad (ej. licencia, reasignación que el docente no
-     * gestiona él mismo). El Líder sigue sin tenerla: su ámbito es
-     * revisar el contenido de una evidencia dentro de su liderazgo, no
-     * decidir si el docente está obligado a presentarla.
+     * Prompt 3 (la exención debe ser validada), RF1/RF12/RF20: el docente
+     * ya NO puede eximirse a sí mismo de un solo clic — debe pasar por
+     * ExemptionRequest (ver requestExemption()/withdrawExemptionRequest()
+     * más abajo y App\Models\ExemptionRequest::approve()). Administrador/
+     * Coordinación conservan la capacidad de marcar/quitar una exención de
+     * forma directa sobre la evidencia de OTRO, pero nunca sobre la suya
+     * propia (RF12: "nadie decide su propia solicitud, por ningún
+     * camino" — esto incluye el camino directo, no solo la solicitud).
      *
-     * Bloqueado solo en Enviada (ya hay una revisión en curso; debe
-     * resolverse primero, no eximirse por detrás), Aprobada (el resultado
-     * ya es definitivo) y Exenta (usar removeExemption). Cualquier otro
-     * estado es elegible, incluyendo Borrador y Vencida — Vencida es un
-     * valor real de `status` (no calculado: lo pone el comando diario
-     * `evidences:mark-overdue`, ver MarkOverdueEvidences), así que se
-     * verifica igual que los demás con `in_array`, sin lógica de fecha
-     * aparte.
+     * Bloqueado en Enviada (hay una revisión en curso), Aprobada (el
+     * resultado ya es definitivo) y Exenta (usar removeExemption).
+     * Cualquier otro estado es elegible, incluyendo Borrador y Vencida.
      */
     public function markExempt(User $user, Evidence $evidence): bool
     {
-        return ($user->id === $evidence->user_id || $user->hasAnyRole([RoleName::Administrator, RoleName::Coordination]))
+        return $user->id !== $evidence->user_id
+            && $user->hasAnyRole([RoleName::Administrator, RoleName::Coordination])
             && ! in_array($evidence->status, [EvidenceStatus::Submitted, EvidenceStatus::Approved, EvidenceStatus::Exempt], true);
     }
 
     public function removeExemption(User $user, Evidence $evidence): bool
     {
-        return ($user->id === $evidence->user_id || $user->hasAnyRole([RoleName::Administrator, RoleName::Coordination]))
+        return $user->id !== $evidence->user_id
+            && $user->hasAnyRole([RoleName::Administrator, RoleName::Coordination])
             && $evidence->status === EvidenceStatus::Exempt;
+    }
+
+    /**
+     * RF1/RF7: el dueño de la evidencia pide la exención (nunca otra
+     * persona en su nombre) — solo mientras esté en un estado editable y
+     * el periodo siga abierto; nunca si ya está Aprobada ni si ya hay una
+     * solicitud pendiente (RF5, ver ExemptionRequest::pendingFor()).
+     */
+    public function requestExemption(User $user, Evidence $evidence): bool
+    {
+        return $user->id === $evidence->user_id
+            && ! in_array($evidence->status, [EvidenceStatus::Submitted, EvidenceStatus::Approved, EvidenceStatus::Exempt], true)
+            && $evidence->deliverable->acceptsEvidenceSubmissions()
+            && ! ExemptionRequest::pendingFor($evidence);
+    }
+
+    /**
+     * RF6: el dueño puede retirar su propia solicitud en cualquier
+     * momento mientras siga Pendiente.
+     */
+    public function withdrawExemptionRequest(User $user, Evidence $evidence): bool
+    {
+        return $user->id === $evidence->user_id;
     }
 }

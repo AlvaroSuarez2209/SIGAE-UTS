@@ -225,6 +225,58 @@ class ReportBuilderTest extends TestCase
         $this->assertEquals('El Líder', $row[3]);
     }
 
+    /**
+     * Prompt 2 (líderes por actividad y orden de revisión), RF16: la
+     * columna Líder(es) muestra a quien DE VERDAD revisaría la evidencia
+     * ahora mismo (App\Services\Reviews\ReviewerResolver), no a cualquier
+     * liderazgo nominal sobre la actividad — si el propio autor es su
+     * único "líder" (RF9 lo excluye siempre), la columna debe mostrar al
+     * siguiente nivel, aquí el líder de todo el programa.
+     */
+    public function test_consolidated_report_leader_column_excludes_the_author_and_falls_through(): void
+    {
+        $period = AcademicPeriod::factory()->create();
+        $activity = Activity::factory()->create();
+        $programUnit = ProgramUnit::factory()->create();
+        $teacherLeader = User::factory()->create(['name' => 'Docente y Líder de su Propia Actividad']);
+        $programLeader = User::factory()->create(['name' => 'Líder de Todo el Programa']);
+
+        TeacherAssignment::factory()->create([
+            'user_id' => $teacherLeader->id,
+            'academic_period_id' => $period->id,
+            'activity_id' => $activity->id,
+            'program_unit_id' => $programUnit->id,
+        ]);
+
+        Leadership::factory()->create([
+            'user_id' => $teacherLeader->id,
+            'academic_period_id' => $period->id,
+            'program_unit_id' => $programUnit->id,
+            'activity_id' => $activity->id,
+            'starts_at' => now()->subDay(),
+            'ends_at' => null,
+        ]);
+        Leadership::factory()->create([
+            'user_id' => $programLeader->id,
+            'academic_period_id' => $period->id,
+            'program_unit_id' => $programUnit->id,
+            'activity_id' => null,
+            'starts_at' => now()->subDay(),
+            'ends_at' => null,
+        ]);
+
+        $deliverable = Deliverable::factory()->create([
+            'academic_period_id' => $period->id,
+            'activity_id' => $activity->id,
+        ]);
+        Evidence::factory()->create(['user_id' => $teacherLeader->id, 'deliverable_id' => $deliverable->id]);
+
+        $report = ReportBuilder::consolidated($period);
+
+        $row = $report['sections'][0]['rows'][0];
+        $this->assertEquals('Líder de Todo el Programa', $row[3]);
+    }
+
     public function test_consolidated_report_shows_dash_for_leader_on_cross_cutting_rows(): void
     {
         $period = AcademicPeriod::factory()->create();
@@ -325,8 +377,8 @@ class ReportBuilderTest extends TestCase
         $report = ReportBuilder::consolidated($period);
 
         $row = $report['sections'][0]['rows'][0];
-        $this->assertEquals('Reasignación administrativa.', $row[7]);
-        $this->assertEquals('Motivo (si Exento)', $report['sections'][0]['headings'][7]);
+        $this->assertEquals('Reasignación administrativa.', $row[8]);
+        $this->assertEquals('Motivo (si Exento)', $report['sections'][0]['headings'][8]);
     }
 
     /**

@@ -30,7 +30,13 @@ class EvidenceAutoCreationTest extends TestCase
 
     private function userWithRole(RoleName $role): User
     {
-        $user = User::factory()->create(['is_active' => true]);
+        $attributes = ['is_active' => true];
+
+        if ($role === RoleName::Teacher) {
+            $attributes['employment_type'] = 'planta';
+        }
+
+        $user = User::factory()->create($attributes);
         $user->roles()->attach(Role::where('name', $role->value)->first());
 
         return $user;
@@ -63,7 +69,7 @@ class EvidenceAutoCreationTest extends TestCase
                 'opens_at' => now()->toDateTimeString(),
                 'due_at' => now()->addWeek()->toDateTimeString(),
                 'allowed_evidence_types' => ['file'],
-                'recipient_mode' => 'all',
+                'recipient_mode' => 'activity_hours',
             ])
             ->call('save');
 
@@ -87,11 +93,9 @@ class EvidenceAutoCreationTest extends TestCase
         $teacherB = $this->userWithRole(RoleName::Teacher);
 
         // Ajuste de permisos (líder en Entregables/Plantillas): el modo
-        // "subset" ahora cruza recipient_ids contra candidateTeachers() al
-        // guardar (cierra un hueco general, no exclusivo del líder — ver
-        // DeliverableForm::resolveRecipientIds()), así que ambos docentes
-        // necesitan una TeacherAssignment real en esta actividad+periodo
-        // para poder ser elegidos como destinatarios "subset".
+        // "specific" (antes "subset") cruza recipient_ids contra
+        // candidateTeachers() al guardar (cierra un hueco general, no
+        // exclusivo del líder — ver DeliverableForm::resolveRecipients()).
         foreach ([$teacherA, $teacherB] as $teacher) {
             TeacherAssignment::factory()->create([
                 'user_id' => $teacher->id,
@@ -110,7 +114,7 @@ class EvidenceAutoCreationTest extends TestCase
                 'opens_at' => now()->toDateTimeString(),
                 'due_at' => now()->addWeek()->toDateTimeString(),
                 'allowed_evidence_types' => ['file'],
-                'recipient_mode' => 'subset',
+                'recipient_mode' => 'specific',
                 'recipient_ids' => [$teacherA->id],
             ])
             ->call('save');
@@ -120,7 +124,7 @@ class EvidenceAutoCreationTest extends TestCase
 
         // Coordinación cambia el destinatario de A a B.
         Livewire::actingAs($admin)->test(DeliverableForm::class, ['deliverable' => $deliverable])
-            ->set('recipient_mode', 'subset')
+            ->set('recipient_mode', 'specific')
             ->set('recipient_ids', [$teacherB->id])
             ->call('save');
 

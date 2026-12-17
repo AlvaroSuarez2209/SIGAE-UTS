@@ -47,10 +47,15 @@
                                         <span class="badge bg-accent-subtle text-accent">Intersemestral</span>
                                     @endif
                                 </td>
-                                <td class="table-cell text-text-secondary">{{ $evidence->deliverable->is_mandatory ? 'Sí' : 'No' }}</td>
+                                @php($isMandatory = $evidence->isMandatoryForRecipient())
+                                <td class="table-cell text-text-secondary">{{ $isMandatory ? 'Sí' : 'No' }}</td>
                                 <td class="table-cell text-text-secondary">{{ $evidence->deliverable->due_at->toReadable() }}</td>
                                 <td class="table-cell">
-                                    <x-status-badge :status="$evidence->status" />
+                                    @if (in_array($evidence->status->value, ['pending', 'draft'], true) && ! $isMandatory && $evidence->deliverable->due_at->isPast())
+                                        <span class="badge bg-neutral-subtle text-text-secondary">No entregado (opcional)</span>
+                                    @else
+                                        <x-status-badge :status="$evidence->status" />
+                                    @endif
                                 </td>
                                 <td class="table-cell text-right">
                                     <a href="{{ route('my-deliverables.show', [$evidence, 'periodFilter' => $periodFilter ?? '', 'status' => $statusFilter]) }}" class="btn-text">

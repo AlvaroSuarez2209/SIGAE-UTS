@@ -9,12 +9,12 @@ use App\Models\Activity;
 use App\Models\CrossCuttingCommitment;
 use App\Models\Deliverable;
 use App\Models\Evidence;
-use App\Models\Leadership;
 use App\Models\ProgramUnit;
 use App\Models\TeacherAssignment;
 use App\Models\User;
 use App\Services\ComplianceCalculator;
 use App\Services\LeadershipScope;
+use App\Services\Reviews\ReviewerResolver;
 
 /**
  * Arma los 4 informes mínimos del módulo 9. Cada informe se devuelve como
@@ -69,7 +69,7 @@ class ReportBuilder
         // nunca debe depender de qué estado se esté mirando en la tabla.
         $evidences = Evidence::where('user_id', $teacher->id)
             ->whereHas('deliverable', fn ($q) => $q->where('academic_period_id', $period->id))
-            ->with(['deliverable.activity.component', 'deliverable.crossCuttingCommitment', 'currentVersion'])
+            ->with(['deliverable.activity.component', 'deliverable.crossCuttingCommitment', 'deliverable.recipients', 'currentVersion'])
             ->get();
 
         // El filtro de estado solo acota qué filas se listan en la tabla,
@@ -81,7 +81,7 @@ class ReportBuilder
             ->map(fn (Evidence $e) => [
                 $e->deliverable->name,
                 self::scopeLabel($e->deliverable),
-                $e->deliverable->is_mandatory ? 'Sí' : 'No',
+                $e->deliverable->recipientIsMandatory($teacher->id) ? 'Sí' : 'No',
                 $e->deliverable->due_at->toReadable(),
                 $e->status->label(),
                 $e->currentVersion?->submitted_at?->toReadable() ?? '—',
@@ -188,7 +188,8 @@ class ReportBuilder
 
             return [
                 $d->name,
-                $d->is_mandatory ? 'Sí' : 'No',
+                $d->recipients->where('pivot.is_mandatory', true)->count(),
+                $d->recipients->where('pivot.is_mandatory', false)->count(),
                 $d->due_at->toReadable(),
                 $evidences->count(),
                 $evidences->where('status', EvidenceStatus::Submitted)->count(),
@@ -215,7 +216,7 @@ class ReportBuilder
                 ],
                 [
                     'title' => 'Entregables de la actividad',
-                    'headings' => ['Entregable', 'Obligatorio', 'Fecha límite', 'Destinatarios', 'Enviados', 'Aprobados'],
+                    'headings' => ['Entregable', 'Obligatorios', 'Opcionales', 'Fecha límite', 'Destinatarios', 'Enviados', 'Aprobados'],
                     'rows' => $deliverableRows,
                 ],
             ],
@@ -311,7 +312,7 @@ class ReportBuilder
             ->when($teacher, fn ($q) => $q->where('user_id', $teacher->id))
             ->when($program, fn ($q) => $q->whereHas('user', fn ($uq) => $uq->where('program_unit_id', $program->id)))
             ->when($ledTeacherIds !== null, fn ($q) => $q->whereIn('user_id', $ledTeacherIds))
-            ->with(['user', 'deliverable.activity.component', 'deliverable.crossCuttingCommitment'])
+            ->with(['user', 'deliverable.activity.component', 'deliverable.crossCuttingCommitment', 'deliverable.recipients', 'deliverable.reviewers'])
             ->get();
 
         $displayEvidences = $statusFilter ? $evidences->where('status', $statusFilter) : $evidences;
@@ -324,20 +325,19 @@ class ReportBuilder
             if ($deliverable->isCrossCutting()) {
                 $componente = 'Transversal';
                 $actividad = $deliverable->crossCuttingCommitment->name;
-                $lideres = '—';
             } else {
                 $componente = $deliverable->activity->component->name;
                 $actividad = $deliverable->activity->name;
-                $lideres = self::leadersFor($e, $period);
             }
 
             return [
                 $e->user->name,
                 $componente,
                 $actividad,
-                $lideres,
+                self::leadersFor($e),
+                self::reviewersFor($e),
                 $deliverable->name,
-                $deliverable->is_mandatory ? 'Sí' : 'No',
+                $deliverable->recipientIsMandatory($e->user_id) ? 'Sí' : 'No',
                 $e->status->label(),
                 self::exemptionReasonColumn($e),
             ];
@@ -378,7 +378,7 @@ class ReportBuilder
             'sections' => [
                 [
                     'title' => 'Consolidado por docente / componente / actividad / líder / estado',
-                    'headings' => ['Docente', 'Componente', 'Actividad / Transversal', 'Líder(es)', 'Entregable', 'Obligatorio', 'Estado', 'Motivo (si Exento)'],
+                    'headings' => ['Docente', 'Componente', 'Actividad / Transversal', 'Líder(es)', 'Revisor', 'Entregable', 'Obligatorio', 'Estado', 'Motivo (si Exento)'],
                     'rows' => $consolidatedRows,
                 ],
                 [
@@ -395,21 +395,29 @@ class ReportBuilder
         ];
     }
 
-    private static function leadersFor(Evidence $evidence, AcademicPeriod $period): string
+    /**
+     * Prompt 2 (líderes por actividad y orden de revisión), RF16: quién
+     * lidera la actividad de este entregable — niveles 1-6 solos
+     * (App\Services\Reviews\ReviewerResolver::leadershipCascadeFor()),
+     * sin pasar por un revisor asignado (nivel 0, prompt 5). Para un
+     * compromiso transversal, ya resuelve Coordinación/Administrador
+     * directamente.
+     */
+    private static function leadersFor(Evidence $evidence): string
     {
-        $assignment = $evidence->matchingTeacherAssignment();
+        $names = ReviewerResolver::leadershipCascadeFor($evidence)->pluck('name')->unique();
 
-        if (! $assignment) {
-            return '—';
-        }
+        return $names->isEmpty() ? '—' : $names->join(', ');
+    }
 
-        $names = Leadership::where('academic_period_id', $period->id)
-            ->where('program_unit_id', $assignment->program_unit_id)
-            ->where(fn ($q) => $q->whereNull('activity_id')->orWhere('activity_id', $assignment->activity_id))
-            ->with('user')
-            ->get()
-            ->pluck('user.name')
-            ->unique();
+    /**
+     * Prompt 5 (revisores asignados y reparto), RF22: columna aparte de
+     * "Líder(es)" — quien de verdad decidiría esta evidencia AHORA MISMO
+     * (revisor asignado si lo hay, si no la misma cascada de leadersFor()).
+     */
+    private static function reviewersFor(Evidence $evidence): string
+    {
+        $names = ReviewerResolver::reviewersFor($evidence)->pluck('name')->unique();
 
         return $names->isEmpty() ? '—' : $names->join(', ');
     }

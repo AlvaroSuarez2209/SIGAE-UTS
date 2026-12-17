@@ -5,6 +5,7 @@ namespace Tests\Feature\Evidence;
 use App\Enums\AcademicPeriodStatus;
 use App\Enums\EvidenceStatus;
 use App\Enums\EvidenceType;
+use App\Enums\ExemptionReason;
 use App\Enums\RoleName;
 use App\Livewire\Evidence\EvidenceWorkspace;
 use App\Models\AcademicPeriod;
@@ -14,6 +15,7 @@ use App\Models\Deliverable;
 use App\Models\DeliverableReferenceFile;
 use App\Models\Evidence;
 use App\Models\EvidenceFile;
+use App\Models\ExemptionRequest;
 use App\Models\Leadership;
 use App\Models\ProgramUnit;
 use App\Models\Role;
@@ -720,41 +722,165 @@ class EvidenceWorkspaceTest extends TestCase
     }
 
     /**
-     * Revisión del estado Exento (aclaración de la directora): el docente
-     * dueño ahora puede marcarse exento cuando otra prioridad le impide
-     * cumplir la entrega — antes esto estaba prohibido por completo (ver
-     * EvidencePolicy::markExempt()).
+     * Prompt 3 (la exención debe ser validada), RF1/CA1: el docente dueño
+     * ya NO se marca exento de un clic — su solicitud crea un
+     * ExemptionRequest Pendiente, y su evidencia sigue Pendiente (CA1)
+     * hasta que alguien más la apruebe (ver
+     * test_leader_can_approve_a_pending_exemption_request en
+     * ExemptionRequestFlowTest).
      */
-    public function test_teacher_can_mark_their_own_evidence_as_exempt_when_pending(): void
+    public function test_teacher_can_request_exemption_when_pending(): void
     {
         $evidence = $this->evidenceFor();
 
         Livewire::actingAs($evidence->user)
             ->test(EvidenceWorkspace::class, ['evidence' => $evidence])
-            ->set('exemptionJustification', 'Tengo una carga académica adicional este periodo que no me permite cumplir.')
-            ->call('markExempt')
+            ->set('requestReason', ExemptionReason::AcademicLoad->value)
+            ->set('requestJustification', 'Tengo una carga académica adicional este periodo que no me permite cumplir.')
+            ->call('requestExemption')
             ->assertHasNoErrors();
 
         $evidence->refresh();
-        $this->assertEquals(EvidenceStatus::Exempt, $evidence->status);
+        $this->assertEquals(EvidenceStatus::Pending, $evidence->status);
+        $this->assertNull($evidence->exemption_reason);
+
+        $request = ExemptionRequest::pendingFor($evidence);
+        $this->assertNotNull($request);
+        $this->assertEquals(ExemptionReason::AcademicLoad, $request->reason);
         $this->assertEquals(
             'Tengo una carga académica adicional este periodo que no me permite cumplir.',
-            $evidence->exemption_reason
+            $request->justification
         );
     }
 
-    public function test_teacher_can_mark_their_own_evidence_as_exempt_when_needs_adjustment(): void
+    /**
+     * RF1/RF2: el botón dice "Solicitar exención" (no "Marcarme como
+     * exento") y el texto es el literal pedido — "ya no estarás
+     * obligado..." quedó atrás. Mientras la solicitud sigue pendiente, la
+     * pantalla recuerda que sigue obligado a entregar.
+     */
+    public function test_rf1_rf2_the_request_screen_shows_the_exact_required_wording(): void
+    {
+        $evidence = $this->evidenceFor();
+
+        $html = Livewire::actingAs($evidence->user)
+            ->test(EvidenceWorkspace::class, ['evidence' => $evidence])
+            ->html();
+
+        $this->assertStringContainsString('Si no puedes realizar esta entrega, explica el motivo. Tu solicitud será revisada. Mientras se aprueba, sigues obligado a entregar.', $html);
+        $this->assertStringContainsString('Solicitar exención', $html);
+        $this->assertStringNotContainsString('Marcarme como exento', $html);
+
+        $this->requestExemptionHelper($evidence);
+
+        $pendingHtml = Livewire::actingAs($evidence->user)
+            ->test(EvidenceWorkspace::class, ['evidence' => $evidence])
+            ->html();
+
+        $this->assertStringContainsString('Tu solicitud será revisada. Mientras se aprueba, sigues obligado a entregar.', $pendingHtml);
+    }
+
+    private function requestExemptionHelper(Evidence $evidence): void
+    {
+        Livewire::actingAs($evidence->user)
+            ->test(EvidenceWorkspace::class, ['evidence' => $evidence])
+            ->set('requestReason', ExemptionReason::AcademicLoad->value)
+            ->set('requestJustification', 'Justificación de prueba.')
+            ->call('requestExemption')
+            ->assertHasNoErrors();
+    }
+
+    public function test_teacher_can_request_exemption_when_needs_adjustment(): void
     {
         $evidence = $this->evidenceFor();
         $evidence->update(['status' => EvidenceStatus::NeedsAdjustment]);
 
         Livewire::actingAs($evidence->user)
             ->test(EvidenceWorkspace::class, ['evidence' => $evidence])
-            ->set('exemptionJustification', 'Un percance familiar me impide ajustarla a tiempo.')
-            ->call('markExempt')
+            ->set('requestReason', ExemptionReason::Incident->value)
+            ->set('requestJustification', 'Un percance familiar me impide ajustarla a tiempo.')
+            ->call('requestExemption')
             ->assertHasNoErrors();
 
-        $this->assertEquals(EvidenceStatus::Exempt, $evidence->fresh()->status);
+        $this->assertEquals(EvidenceStatus::NeedsAdjustment, $evidence->fresh()->status);
+        $this->assertNotNull(ExemptionRequest::pendingFor($evidence));
+    }
+
+    /**
+     * RF3: el soporte es obligatorio solo para maestría/doctorado.
+     */
+    public function test_requesting_exemption_for_masters_student_requires_support_file(): void
+    {
+        $evidence = $this->evidenceFor();
+
+        Livewire::actingAs($evidence->user)
+            ->test(EvidenceWorkspace::class, ['evidence' => $evidence])
+            ->set('requestReason', ExemptionReason::MastersStudent->value)
+            ->set('requestJustification', 'Estoy cursando una maestría.')
+            ->call('requestExemption')
+            ->assertHasErrors('requestSupportFile');
+
+        $this->assertNull(ExemptionRequest::pendingFor($evidence));
+
+        $file = UploadedFile::fake()->create('certificado.pdf', 100, 'application/pdf');
+
+        Livewire::actingAs($evidence->user)
+            ->test(EvidenceWorkspace::class, ['evidence' => $evidence])
+            ->set('requestReason', ExemptionReason::MastersStudent->value)
+            ->set('requestJustification', 'Estoy cursando una maestría.')
+            ->set('requestSupportFile', $file)
+            ->call('requestExemption')
+            ->assertHasNoErrors();
+
+        $request = ExemptionRequest::pendingFor($evidence);
+        $this->assertNotNull($request);
+        $this->assertTrue($request->hasSupport());
+        $this->assertTrue($request->supportExistsOnDisk());
+    }
+
+    /**
+     * RF5: a lo sumo una solicitud Pendiente por evidencia.
+     */
+    public function test_teacher_cannot_request_exemption_twice_while_one_is_pending(): void
+    {
+        $evidence = $this->evidenceFor();
+
+        Livewire::actingAs($evidence->user)
+            ->test(EvidenceWorkspace::class, ['evidence' => $evidence])
+            ->set('requestReason', ExemptionReason::AcademicLoad->value)
+            ->set('requestJustification', 'Primera solicitud.')
+            ->call('requestExemption')
+            ->assertHasNoErrors();
+
+        $this->assertFalse($evidence->user->can('requestExemption', $evidence));
+
+        Livewire::actingAs($evidence->user)
+            ->test(EvidenceWorkspace::class, ['evidence' => $evidence])
+            ->set('requestReason', ExemptionReason::Incident->value)
+            ->set('requestJustification', 'Segunda solicitud.')
+            ->call('requestExemption')
+            ->assertForbidden();
+
+        $this->assertEquals(1, ExemptionRequest::where('evidence_id', $evidence->id)->count());
+    }
+
+    /**
+     * CA10/RF12: ningún docente queda exento por su cuenta — ni desde la
+     * pantalla de solicitud, ni llamando directamente a markExempt().
+     */
+    public function test_teacher_can_never_mark_their_own_evidence_as_exempt_directly(): void
+    {
+        $evidence = $this->evidenceFor();
+
+        $this->assertFalse($evidence->user->can('markExempt', $evidence));
+
+        Livewire::actingAs($evidence->user)
+            ->test(EvidenceWorkspace::class, ['evidence' => $evidence])
+            ->set('exemptionJustification', 'Intento directo no válido.')
+            ->call('markExempt')
+            ->assertForbidden();
+
+        $this->assertEquals(EvidenceStatus::Pending, $evidence->fresh()->status);
     }
 
     /**
@@ -777,49 +903,74 @@ class EvidenceWorkspaceTest extends TestCase
     /**
      * Estados bloqueados: una evidencia Enviada o Aprobada ya tiene (o
      * tuvo) una revisión en curso o resuelta — ni siquiera el propio
-     * docente puede eximirse por detrás de eso.
+     * docente puede solicitar una exención por detrás de eso (RF7).
      */
-    public function test_teacher_cannot_mark_their_own_submitted_evidence_as_exempt(): void
+    public function test_teacher_cannot_request_exemption_for_their_own_submitted_evidence(): void
     {
         $evidence = $this->evidenceFor();
         $evidence->update(['status' => EvidenceStatus::Submitted]);
 
         Livewire::actingAs($evidence->user)
             ->test(EvidenceWorkspace::class, ['evidence' => $evidence])
-            ->set('exemptionJustification', 'Intento no válido')
-            ->call('markExempt')
+            ->set('requestReason', ExemptionReason::AcademicLoad->value)
+            ->set('requestJustification', 'Intento no válido')
+            ->call('requestExemption')
             ->assertForbidden();
     }
 
-    public function test_teacher_cannot_mark_their_own_approved_evidence_as_exempt(): void
+    public function test_teacher_cannot_request_exemption_for_their_own_approved_evidence(): void
     {
         $evidence = $this->evidenceFor();
         $evidence->update(['status' => EvidenceStatus::Approved]);
 
         Livewire::actingAs($evidence->user)
             ->test(EvidenceWorkspace::class, ['evidence' => $evidence])
-            ->set('exemptionJustification', 'Intento no válido')
-            ->call('markExempt')
+            ->set('requestReason', ExemptionReason::AcademicLoad->value)
+            ->set('requestJustification', 'Intento no válido')
+            ->call('requestExemption')
             ->assertForbidden();
+    }
+
+    /**
+     * RF7: tampoco se puede solicitar mientras el periodo no está Activo
+     * (en planeación, cerrado o archivado) — mismo criterio que el resto
+     * de acciones de escritura del docente (acceptsEvidenceSubmissions()).
+     */
+    #[DataProvider('nonActivePeriodStatuses')]
+    public function test_teacher_cannot_request_exemption_when_the_period_is_not_active(AcademicPeriodStatus $status): void
+    {
+        $period = AcademicPeriod::factory()->create(['status' => $status]);
+        $evidence = $this->evidenceFor(['academic_period_id' => $period->id]);
+
+        Livewire::actingAs($evidence->user)
+            ->test(EvidenceWorkspace::class, ['evidence' => $evidence])
+            ->set('requestReason', ExemptionReason::AcademicLoad->value)
+            ->set('requestJustification', 'Intento no válido')
+            ->call('requestExemption')
+            ->assertForbidden();
+
+        $this->assertNull(ExemptionRequest::pendingFor($evidence));
     }
 
     /**
      * Ajuste del bloqueo: solo Enviada y Aprobada están bloqueadas —
      * Borrador y Vencida (y Pendiente/Requiere ajustes, ya probados
-     * arriba) son elegibles.
+     * arriba) son elegibles para solicitar.
      */
-    public function test_teacher_can_mark_their_own_draft_evidence_as_exempt(): void
+    public function test_teacher_can_request_exemption_when_draft(): void
     {
         $evidence = $this->evidenceFor();
         $evidence->update(['status' => EvidenceStatus::Draft]);
 
         Livewire::actingAs($evidence->user)
             ->test(EvidenceWorkspace::class, ['evidence' => $evidence])
-            ->set('exemptionJustification', 'Tengo otra prioridad este periodo.')
-            ->call('markExempt')
+            ->set('requestReason', ExemptionReason::AcademicLoad->value)
+            ->set('requestJustification', 'Tengo otra prioridad este periodo.')
+            ->call('requestExemption')
             ->assertHasNoErrors();
 
-        $this->assertEquals(EvidenceStatus::Exempt, $evidence->fresh()->status);
+        $this->assertEquals(EvidenceStatus::Draft, $evidence->fresh()->status);
+        $this->assertNotNull(ExemptionRequest::pendingFor($evidence));
     }
 
     /**
@@ -828,18 +979,20 @@ class EvidenceWorkspaceTest extends TestCase
      * límite) — se verifica aquí poniéndolo directamente, igual que
      * cualquier otro estado.
      */
-    public function test_teacher_can_mark_their_own_expired_evidence_as_exempt(): void
+    public function test_teacher_can_request_exemption_when_expired(): void
     {
         $evidence = $this->evidenceFor();
         $evidence->update(['status' => EvidenceStatus::Expired]);
 
         Livewire::actingAs($evidence->user)
             ->test(EvidenceWorkspace::class, ['evidence' => $evidence])
-            ->set('exemptionJustification', 'Tengo otra prioridad este periodo.')
-            ->call('markExempt')
+            ->set('requestReason', ExemptionReason::AcademicLoad->value)
+            ->set('requestJustification', 'Tengo otra prioridad este periodo.')
+            ->call('requestExemption')
             ->assertHasNoErrors();
 
-        $this->assertEquals(EvidenceStatus::Exempt, $evidence->fresh()->status);
+        $this->assertEquals(EvidenceStatus::Expired, $evidence->fresh()->status);
+        $this->assertNotNull(ExemptionRequest::pendingFor($evidence));
     }
 
     /**
@@ -848,18 +1001,20 @@ class EvidenceWorkspaceTest extends TestCase
      * siendo Pendiente en la base de datos — ya era elegible antes de
      * este ajuste (Pendiente siempre lo fue) y lo sigue siendo.
      */
-    public function test_a_pending_evidence_past_its_due_date_but_not_yet_processed_by_the_scheduler_can_still_be_exempted(): void
+    public function test_a_pending_evidence_past_its_due_date_but_not_yet_processed_by_the_scheduler_can_still_request_exemption(): void
     {
         $evidence = $this->evidenceFor(['due_at' => now()->subDay()]);
         $this->assertEquals(EvidenceStatus::Pending, $evidence->status);
 
         Livewire::actingAs($evidence->user)
             ->test(EvidenceWorkspace::class, ['evidence' => $evidence])
-            ->set('exemptionJustification', 'Tengo otra prioridad este periodo.')
-            ->call('markExempt')
+            ->set('requestReason', ExemptionReason::AcademicLoad->value)
+            ->set('requestJustification', 'Tengo otra prioridad este periodo.')
+            ->call('requestExemption')
             ->assertHasNoErrors();
 
-        $this->assertEquals(EvidenceStatus::Exempt, $evidence->fresh()->status);
+        $this->assertEquals(EvidenceStatus::Pending, $evidence->fresh()->status);
+        $this->assertNotNull(ExemptionRequest::pendingFor($evidence));
     }
 
     /**
@@ -867,7 +1022,9 @@ class EvidenceWorkspaceTest extends TestCase
      * cargados en una versión en edición), quitar la exención no debe
      * perder nada: vuelve a Pendiente con la misma versión/archivos
      * intactos — removeExemption() solo toca `status`/`exemption_reason`,
-     * nunca `current_version_id` ni las versiones/archivos.
+     * nunca `current_version_id` ni las versiones/archivos. Prompt 3: el
+     * docente ya no puede quitar su propia exención (RF20), así que quien
+     * actúa aquí es Administración.
      */
     public function test_removing_an_exemption_from_a_formerly_draft_evidence_keeps_its_files_intact(): void
     {
@@ -885,9 +1042,11 @@ class EvidenceWorkspaceTest extends TestCase
         $versionId = $evidence->current_version_id;
 
         $evidence->update(['status' => EvidenceStatus::Exempt, 'exemption_reason' => 'Motivo temporal.']);
+        $admin = $this->userWithRole(RoleName::Administrator);
 
-        Livewire::actingAs($evidence->user)
+        Livewire::actingAs($admin)
             ->test(EvidenceWorkspace::class, ['evidence' => $evidence])
+            ->set('removeExemptionReason', 'Ya no aplica el motivo original.')
             ->call('removeExemption')
             ->assertHasNoErrors();
 
@@ -964,6 +1123,7 @@ class EvidenceWorkspaceTest extends TestCase
 
         Livewire::actingAs($admin)
             ->test(EvidenceWorkspace::class, ['evidence' => $evidence])
+            ->set('removeExemptionReason', 'Ya no aplica.')
             ->call('removeExemption')
             ->assertHasNoErrors();
 
@@ -972,23 +1132,43 @@ class EvidenceWorkspaceTest extends TestCase
     }
 
     /**
-     * Revisión del estado Exento: el docente dueño también puede quitar
-     * su propia exención — antes solo Administrador/Coordinación podían.
+     * RF19: la observación/motivo es obligatorio al revertir una exención.
+     */
+    public function test_removing_an_exemption_without_a_reason_fails(): void
+    {
+        $evidence = $this->evidenceFor();
+        $evidence->update(['status' => EvidenceStatus::Exempt]);
+        $admin = $this->userWithRole(RoleName::Administrator);
+
+        Livewire::actingAs($admin)
+            ->test(EvidenceWorkspace::class, ['evidence' => $evidence])
+            ->set('removeExemptionReason', '')
+            ->call('removeExemption')
+            ->assertHasErrors('removeExemptionReason');
+
+        $this->assertEquals(EvidenceStatus::Exempt, $evidence->fresh()->status);
+    }
+
+    /**
+     * Prompt 3 (la exención debe ser validada), RF12/RF20: a diferencia de
+     * antes, el docente dueño YA NO puede quitar su propia exención —
+     * ahora es exclusivo de Administración/Coordinación.
      * `exemption_reason` debe limpiarse al revertir.
      */
-    public function test_teacher_can_remove_their_own_exemption(): void
+    public function test_teacher_cannot_remove_their_own_exemption(): void
     {
         $evidence = $this->evidenceFor();
         $evidence->update(['status' => EvidenceStatus::Exempt, 'exemption_reason' => 'Motivo original.']);
 
         Livewire::actingAs($evidence->user)
             ->test(EvidenceWorkspace::class, ['evidence' => $evidence])
+            ->set('removeExemptionReason', 'Intento no válido')
             ->call('removeExemption')
-            ->assertHasNoErrors();
+            ->assertForbidden();
 
         $evidence->refresh();
-        $this->assertEquals(EvidenceStatus::Pending, $evidence->status);
-        $this->assertNull($evidence->exemption_reason);
+        $this->assertEquals(EvidenceStatus::Exempt, $evidence->status);
+        $this->assertEquals('Motivo original.', $evidence->exemption_reason);
     }
 
     public function test_leader_cannot_remove_an_exemption(): void
@@ -1099,7 +1279,7 @@ class EvidenceWorkspaceTest extends TestCase
 
         Livewire::actingAs($evidence->user)
             ->test(EvidenceWorkspace::class, ['evidence' => $evidence])
-            ->assertSee('No puedes marcarte exento mientras esta evidencia esté Enviada o Aprobada');
+            ->assertSee('No puedes solicitar la exención mientras esta evidencia esté Enviada o Aprobada');
     }
 
     /**
@@ -2317,12 +2497,14 @@ class EvidenceWorkspaceTest extends TestCase
         $this->assertNotEmpty($matches, 'No se encontró el <details> de la sección de exención.');
         $this->assertStringNotContainsString(' open', $matches[0]);
 
-        // La validación y el gate siguen intactos: sin justificación, sigue fallando igual que antes.
+        // La validación sigue intacta: sin justificación, sigue fallando
+        // igual que antes (ahora sobre el flujo de solicitud, prompt 3).
         Livewire::actingAs($evidence->user)
             ->test(EvidenceWorkspace::class, ['evidence' => $evidence])
-            ->set('exemptionJustification', '')
-            ->call('markExempt')
-            ->assertHasErrors('exemptionJustification');
+            ->set('requestReason', ExemptionReason::AcademicLoad->value)
+            ->set('requestJustification', '')
+            ->call('requestExemption')
+            ->assertHasErrors('requestJustification');
     }
 
     /**

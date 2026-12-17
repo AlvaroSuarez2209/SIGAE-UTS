@@ -292,7 +292,12 @@ class ReviewInboxTest extends TestCase
         $queryCount = count(DB::getQueryLog());
         DB::disableQueryLog();
 
-        $this->assertLessThan(10, $queryCount, "Se esperaban menos de 10 consultas independientemente del número de evidencias, hubo {$queryCount}.");
+        // Prompt 2: scopeReviewableBy() ahora hace 1 consulta fija más
+        // (coordinadores activos, para RF14) — sigue siendo 1 sola vez,
+        // no por fila, así que el tope solo sube en esa misma cantidad,
+        // no deja de ser independiente del número de evidencias (10 en
+        // esta prueba).
+        $this->assertLessThan(11, $queryCount, "Se esperaban menos de 11 consultas independientemente del número de evidencias, hubo {$queryCount}.");
     }
 
     public function test_shows_the_late_submission_indicator_for_a_row_submitted_after_the_due_date(): void

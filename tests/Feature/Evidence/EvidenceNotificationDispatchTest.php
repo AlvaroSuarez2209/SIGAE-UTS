@@ -265,11 +265,12 @@ class EvidenceNotificationDispatchTest extends TestCase
      */
     public function test_marking_exempt_also_notifies_the_leader_in_scope(): void
     {
-        [$evidence, $teacher, $leader] = $this->teacherWithAssignment();
+        [$evidence, , $leader] = $this->teacherWithAssignment();
+        $admin = $this->userWithRole(RoleName::Administrator);
 
         Notification::fake();
 
-        Livewire::actingAs($teacher)
+        Livewire::actingAs($admin)
             ->test(EvidenceWorkspace::class, ['evidence' => $evidence])
             ->set('exemptionJustification', 'Tengo otra prioridad este periodo.')
             ->call('markExempt')
@@ -295,6 +296,7 @@ class EvidenceNotificationDispatchTest extends TestCase
 
         Livewire::actingAs($admin)
             ->test(EvidenceWorkspace::class, ['evidence' => $evidence])
+            ->set('removeExemptionReason', 'Motivo de la reversión.')
             ->call('removeExemption')
             ->assertHasNoErrors();
 
@@ -304,17 +306,21 @@ class EvidenceNotificationDispatchTest extends TestCase
     /**
      * Revisión del estado Exento: revertir una exención también avisa al
      * líder (o Coordinación) en el ámbito — la evidencia vuelve a estar
-     * pendiente y puede terminar de nuevo en su bandeja.
+     * pendiente y puede terminar de nuevo en su bandeja. Prompt 3: el
+     * docente ya no puede revertir su propia exención (RF12/RF20), así
+     * que quien actúa aquí es Administrador/Coordinación, nunca el dueño.
      */
     public function test_removing_an_exemption_notifies_the_leader_in_scope(): void
     {
-        [$evidence, $teacher, $leader] = $this->teacherWithAssignment();
+        [$evidence, , $leader] = $this->teacherWithAssignment();
         $evidence->update(['status' => EvidenceStatus::Exempt, 'exemption_reason' => 'Motivo original.']);
+        $admin = $this->userWithRole(RoleName::Administrator);
 
         Notification::fake();
 
-        Livewire::actingAs($teacher)
+        Livewire::actingAs($admin)
             ->test(EvidenceWorkspace::class, ['evidence' => $evidence])
+            ->set('removeExemptionReason', 'Motivo de la reversión.')
             ->call('removeExemption')
             ->assertHasNoErrors();
 

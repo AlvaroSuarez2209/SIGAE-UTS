@@ -42,6 +42,16 @@ class ExemptEvidenceIndex extends Component
 
     public function mount(): void
     {
+        // Prompt 5 (revisores asignados y reparto), RF2/RF18: mismo
+        // criterio que ReviewInbox — el middleware admite "teacher" solo
+        // porque ser revisor asignado nunca depende del rol.
+        $user = auth()->user();
+
+        if (! $user->hasAnyRole([RoleName::Administrator, RoleName::Coordination, RoleName::Leader])
+            && ! $user->isAssignedReviewerOfAnything()) {
+            abort(403);
+        }
+
         $this->periodFilter ??= AcademicPeriod::where('status', 'active')->value('id');
     }
 

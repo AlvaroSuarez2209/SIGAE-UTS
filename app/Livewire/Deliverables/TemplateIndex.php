@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Deliverables;
 
+use App\Enums\RoleName;
 use App\Models\DeliverableTemplate;
 use App\Services\CatalogDependencyChecker;
 use App\Services\Catalog\CatalogDeletionService;
@@ -21,11 +22,30 @@ class TemplateIndex extends Component
     #[Url]
     public string $statusFilter = '';
 
+    /**
+     * Ajuste de permisos (líder en Entregables/Plantillas, punto 4):
+     * filtro propio del líder — "ver todas" sigue siendo el
+     * comportamiento normal (sin marcar), esto solo acota a las que él
+     * mismo creó. Nunca se muestra ni aplica para otros roles.
+     */
+    #[Url]
+    public bool $onlyMine = false;
+
     public string $deactivationError = '';
 
     public ?DeliverableTemplate $deleting = null;
 
     public string $deletionError = '';
+
+    /**
+     * Mismo criterio que DeliverableIndex::isLeaderOnly().
+     */
+    public function isLeaderOnly(): bool
+    {
+        $user = auth()->user();
+
+        return $user->hasRole(RoleName::Leader) && ! $user->hasAnyRole([RoleName::Administrator, RoleName::Coordination]);
+    }
 
     public function toggleActive(DeliverableTemplate $template): void
     {
@@ -85,13 +105,16 @@ class TemplateIndex extends Component
     }
 
     /**
-     * Punto 2: borrado real, exclusivo de Administrador. A diferencia de
-     * los demás catálogos, una plantilla no tiene regla de dependencias
-     * que la bloquee (los entregables ya creados a partir de ella dejan
-     * de depender de ella tras la copia, deliverable_template_id es
-     * nullOnDelete) — solo limpia sus archivos de referencia, borrando el
-     * archivo físico únicamente si ninguna otra fila comparte su
-     * disk_path.
+     * Punto 2: borrado real. Ajuste de permisos (líder en
+     * Entregables/Plantillas, punto 2): ya no exclusivo de
+     * Administrador — un Líder también puede eliminar las suyas propias
+     * (ver DeliverableTemplatePolicy::delete()), Coordinación sigue sin
+     * poder. A diferencia de los demás catálogos, una plantilla no tiene
+     * regla de dependencias que la bloquee (los entregables ya creados a
+     * partir de ella dejan de depender de ella tras la copia,
+     * deliverable_template_id es nullOnDelete) — solo limpia sus
+     * archivos de referencia, borrando el archivo físico únicamente si
+     * ninguna otra fila comparte su disk_path.
      */
     public function deleteTemplate(): void
     {
@@ -111,13 +134,18 @@ class TemplateIndex extends Component
 
     public function render()
     {
+        $isLeaderOnly = $this->isLeaderOnly();
+
         // Lote de ajustes "más reciente primero" — ver el mismo comentario
         // en ComponentIndex::render().
         return view('livewire.deliverables.template-index', [
-            'templates' => DeliverableTemplate::orderByDesc('created_at')
+            'isLeaderOnly' => $isLeaderOnly,
+            'templates' => DeliverableTemplate::with('creator')
+                ->orderByDesc('created_at')
                 ->orderByDesc('id')
                 ->when($this->search, fn ($query) => $query->whereAccentInsensitive('name', $this->search))
                 ->when($this->statusFilter !== '', fn ($query) => $query->where('is_active', $this->statusFilter === 'active'))
+                ->when($isLeaderOnly && $this->onlyMine, fn ($query) => $query->where('created_by', auth()->id()))
                 ->get(),
         ]);
     }

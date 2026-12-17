@@ -228,6 +228,7 @@ class ReviewShow extends Component
             'deliverable.academicPeriod',
             'deliverable.activity.component',
             'deliverable.crossCuttingCommitment',
+            'deliverable.recipients',
             'currentVersion.files',
             'currentVersion.links',
             'versions.files',

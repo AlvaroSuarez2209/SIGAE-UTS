@@ -208,7 +208,7 @@ semanal de horas por tipo de vinculación del docente (ver
 | `academic_period_id` | bigint | no | — | FK, `restrictOnDelete` |
 | `activity_id` | bigint | no | — | FK, `restrictOnDelete` |
 | `program_unit_id` | bigint | no | — | FK, `restrictOnDelete` |
-| `assigned_hours` | decimal(5,2) | no | — | **Horas académicas de 45 min** (no horas de 60 min) desde el punto 5 — el valor numérico no cambió al reinterpretar la unidad, solo lo que representa. Entero en la práctica (el formulario ya no acepta decimales), la columna sigue siendo decimal por compatibilidad con filas antiguas |
+| `assigned_hours` | decimal(5,2) | no | — | **Horas académicas de 45 min** (no horas de 60 min) desde el punto 5. **Admite decimales desde el prompt 1 de horas con decimales** (de 0,01 a 99,99, hasta 2 decimales exactos — el cast `decimal:2` del modelo siempre la da como string, nunca como float, para no perder precisión) |
 | `notes` | text | sí | `null` | |
 | `created_at`, `updated_at` | timestamp | — | — | |
 
@@ -231,18 +231,22 @@ nunca crea ni borra ninguna.
 |---|---|---|---|---|
 | `id` | bigint | no | autoincremental | PK |
 | `employment_type` | string | no | — | Único; uno de los 5 valores de `App\Enums\EmploymentType` |
-| `weekly_hour_limit` | unsigned int | no | — | Tope semanal en horas de 60 min (40 para Planta/Tiempo completo 11M/Tiempo completo 4M; 20 para Medio tiempo 11M/Medio tiempo 4M) — `App\Services\Distribution\HourBudget::weeklyLimitMinutes()` lo convierte a minutos para compararlo contra las horas académicas (45 min) de `teacher_assignments.assigned_hours` |
+| `weekly_hour_limit` | unsigned int | no | — | Tope semanal en horas de 60 min (40 para Planta/Tiempo completo 11M/Tiempo completo 4M; 20 para Medio tiempo 11M/Medio tiempo 4M) — `App\Services\Distribution\HourBudget::weeklyLimitCentiminutes()` lo convierte a centiminutos (minutos × 100, entero, sin floats) para compararlo contra las horas académicas (45 min) de `teacher_assignments.assigned_hours`, también en centiminutos exactos |
 | `vigencia` | string | sí | `null` | **Reemplaza a `duration_months` (quitada 2026-12-08).** Texto libre con la vigencia de cada tipo tal como la describió la directora (ej. "De febrero a diciembre", "4 meses por semestre, según fechas") — puramente descriptivo, nunca se usa para validar fechas |
 | `created_at`, `updated_at` | timestamp | — | — | |
 
 ### `teacher_period_extra_minutes`
 
 **Agregada 2026-12-08 (segunda revisión de la directora, punto 5).** La
-fracción adicional (15 o 30 minutos) que Coordinación fija, una sola vez,
-sobre el total semanal de horas de un docente en un periodo — al final
-de la distribución semanal, independiente de cada `teacher_assignment`
+fracción adicional (15 o 30 minutos) que Coordinación fija sobre el
+total semanal de horas de un docente en un periodo — al final de la
+distribución semanal, independiente de cada `teacher_assignment`
 individual. Sin fila para un docente+periodo equivale a 0 minutos
-extra.
+extra. **Desde el prompt 1 de horas con decimales ya no se fija una
+sola vez**: se puede editar o dejar en "Sin fracción" (fila con
+`extra_minutes = 0`, nunca se borra la fila) mientras el periodo no
+esté cerrado, siempre con la misma validación del tope semanal que una
+asignación nueva.
 
 | Columna | Tipo | Nulo | Default | Notas |
 |---|---|---|---|---|
@@ -252,9 +256,9 @@ extra.
 | `extra_minutes` | unsigned smallint | no | — | Uno de `[0, 15, 30]` (0,33 = 15 min, 0,66 = 30 min) — validado en PHP (`App\Livewire\Distribution\AssignmentForm::saveExtraMinutes()`), sin `CHECK` en la base de datos |
 | `created_at`, `updated_at` | timestamp | — | — | |
 
-Única `(user_id, academic_period_id)` — una sola fracción por
-docente+periodo, y se fija una única vez: no hay ninguna acción en la
-interfaz para editarla o borrarla después de creada.
+Única `(user_id, academic_period_id)` — una sola fila por
+docente+periodo; `updateOrCreate()` la actualiza en vez de duplicarla
+cuando la fracción cambia o se quita.
 
 ### `leaderships`
 
@@ -360,6 +364,7 @@ creados.
 | `max_files` | unsigned int | no | `1` | |
 | `max_file_size_mb` | unsigned int | no | `10` | |
 | `weight_percentage` | unsigned tinyint | sí | `null` | |
+| `created_by` | bigint | sí | `null` | **Agregada 2026-12-17 (ajuste de permisos: líder en Entregables/Plantillas, punto 1).** FK a `users`, `nullOnDelete`. Sin backfill: todo entregable creado antes de esta columna quedó en `null` — edición/eliminación exclusiva de Administrador/Coordinación (ver `DeliverablePolicy`). Se fija solo al crear (nunca al editar, ver `DeliverableForm::normalizeData()`); un Líder solo puede **editar/eliminar/gestionar** los entregables que él mismo creó dentro de su ámbito vigente, pero sigue **viendo** los de otros líderes/Coordinación/Administrador en su mismo ámbito |
 | `created_at`, `updated_at` | timestamp | — | — | |
 
 **Restricción a nivel de base de datos** (`CHECK`, no solo validación de

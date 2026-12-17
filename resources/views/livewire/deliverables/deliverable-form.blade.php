@@ -63,7 +63,6 @@
                 <h2 class="form-section-title">Evidencia y evaluación</h2>
                 <p><span class="field-label">Tipos de evidencia</span> {{ collect($evidenceTypeOptions)->filter(fn ($o) => in_array($o->value, $allowed_evidence_types))->map->label()->join(', ') }}</p>
                 <p><span class="field-label">Peso porcentual</span> {{ $weight_percentage ? $weight_percentage.'%' : 'Igual que los demás obligatorios' }}</p>
-                <p><span class="field-label">Obligatorio</span> {{ $is_mandatory ? 'Sí' : 'No' }}</p>
                 @if ($is_intersemester)
                     <p><span class="badge bg-accent-subtle text-sm text-accent">Intersemestral</span></p>
                 @endif
@@ -71,7 +70,11 @@
 
             <div class="space-y-4">
                 <h2 class="form-section-title">Destinatarios</h2>
-                <p>{{ $deliverable->recipients->count() }} docente(s)</p>
+                <p>
+                    {{ $deliverable->recipients->count() }} docente(s)
+                    ({{ $deliverable->recipients->where('pivot.is_mandatory', true)->count() }} obligatorio(s),
+                    {{ $deliverable->recipients->where('pivot.is_mandatory', false)->count() }} opcional(es))
+                </p>
             </div>
         </div>
 
@@ -455,11 +458,6 @@
                 </div>
 
                 <div class="flex items-center gap-2">
-                    <input type="checkbox" wire:model="is_mandatory" id="is_mandatory" class="field-checkbox">
-                    <label for="is_mandatory" class="text-sm text-text-secondary">Obligatorio (afecta el % de avance)</label>
-                </div>
-
-                <div class="flex items-center gap-2">
                     <input type="checkbox" wire:model="is_intersemester" id="is_intersemester" class="field-checkbox">
                     <label for="is_intersemester" class="text-sm text-text-secondary">
                         Entrega del intersemestral <span class="font-normal text-text-secondary">(solo los docentes de 11 meses — Planta, Tiempo completo 11M, Medio tiempo 11M — pueden recibirla)</span>
@@ -468,22 +466,29 @@
             </div>
 
             {{-- Paso 5: Destinatarios --}}
-            <div class="space-y-4" @unless ($step === 5) style="display:none" @endunless>
+            <div class="space-y-6" @unless ($step === 5) style="display:none" @endunless>
                 <h2 class="form-section-title">Destinatarios</h2>
 
                 <div>
+                    <p class="field-label mb-2">Base</p>
                     <div class="flex flex-wrap gap-6">
+                        @if ($scope_type === 'activity')
+                            <label class="flex items-center gap-2 text-sm text-text-secondary">
+                                <input type="radio" name="recipient_mode" wire:model.live="recipient_mode" value="activity_hours" class="field-radio">
+                                Docentes con horas en la actividad
+                            </label>
+                        @endif
                         <label class="flex items-center gap-2 text-sm text-text-secondary">
-                            <input type="radio" name="recipient_mode" wire:model.live="recipient_mode" value="all" class="field-radio">
-                            Todos los docentes {{ $scope_type === 'activity' ? 'de la actividad' : 'activos' }}
+                            <input type="radio" name="recipient_mode" wire:model.live="recipient_mode" value="all_active" class="field-radio">
+                            Todos los docentes activos
                         </label>
                         <label class="flex items-center gap-2 text-sm text-text-secondary">
-                            <input type="radio" name="recipient_mode" wire:model.live="recipient_mode" value="subset" class="field-radio">
+                            <input type="radio" name="recipient_mode" wire:model.live="recipient_mode" value="specific" class="field-radio">
                             Seleccionar docentes específicos
                         </label>
                     </div>
 
-                    @if ($recipient_mode === 'subset')
+                    @if ($recipient_mode === 'specific')
                         <div class="mt-3 max-h-48 space-y-1 overflow-y-auto rounded-md border border-border-subtle p-3">
                             @forelse ($candidateTeachers as $teacher)
                                 <label class="flex items-center gap-2 text-sm text-text-secondary">
@@ -492,7 +497,7 @@
                                 </label>
                             @empty
                                 <p class="text-sm text-text-secondary">
-                                    @if ($scope_type === 'activity')
+                                    @if ($recipient_mode === 'activity_hours')
                                         No hay docentes asignados a esta actividad en este periodo todavía.
                                     @else
                                         No hay docentes disponibles.
@@ -500,19 +505,64 @@
                                 </p>
                             @endforelse
                         </div>
-                        <x-field-error field="recipient_ids" />
+                    @elseif ($candidateTeachers->isEmpty())
+                        <p class="field-help text-status-warning mt-2">
+                            Todavía no hay ningún docente que cumpla este ámbito. Puedes guardarlo como borrador mientras se resuelve; no podrás publicarlo hasta que haya al menos uno.
+                        </p>
                     @else
-                        @if ($errors->has('recipient_ids'))
-                            <p class="field-error">{{ $errors->first('recipient_ids') }}</p>
-                        @elseif ($candidateTeachers->isEmpty())
-                            <p class="field-help text-status-warning">
-                                Todavía no hay ningún docente que cumpla este ámbito. Puedes guardarlo como borrador mientras se resuelve; no podrás publicarlo hasta que haya al menos uno.
-                            </p>
-                        @else
-                            <p class="field-help">
-                                Se incluirán los {{ $candidateTeachers->count() }} docente(s) que cumplen este ámbito al momento de guardar.
-                            </p>
-                        @endif
+                        <p class="field-help mt-2">
+                            {{ $candidateTeachers->count() }} docente(s) cumplen este ámbito. La matriz de abajo decide quién queda incluido y si es obligatorio u opcional.
+                        </p>
+                    @endif
+                    <x-field-error field="recipient_ids" />
+                </div>
+
+                <div>
+                    <p class="field-label mb-2">Obligatoriedad por vinculación</p>
+                    <div class="divide-y divide-border-subtle rounded-md border border-border-subtle">
+                        @foreach ($employmentTypeOptions as $employmentType)
+                            <div class="flex items-center justify-between gap-4 p-3">
+                                <span class="text-sm text-text-secondary">{{ $employmentType->label() }}</span>
+                                <select wire:model="employmentRules.{{ $employmentType->value }}" class="field-input w-44">
+                                    @foreach ($employmentRuleOptions as $ruleOption)
+                                        <option value="{{ $ruleOption->value }}">{{ $ruleOption->label() }}</option>
+                                    @endforeach
+                                </select>
+                            </div>
+                        @endforeach
+                    </div>
+                </div>
+
+                {{-- RF6: obligatorios, opcionales, no aplica y la lista con
+                     nombre y vinculación, antes de guardar o publicar. --}}
+                <div class="space-y-2 rounded-md border border-border-subtle p-4">
+                    <p class="field-label">Vista previa de destinatarios</p>
+                    @php
+                        $mandatoryCount = $resolvedRecipients['included']->where('is_mandatory', true)->count();
+                        $optionalCount = $resolvedRecipients['included']->where('is_mandatory', false)->count();
+                        $notApplicableCount = $resolvedRecipients['excludedNotApplicable']->count();
+                    @endphp
+                    <p class="text-sm text-text-secondary">
+                        Obligatorios: {{ $mandatoryCount }} · Opcionales: {{ $optionalCount }} · No aplica: {{ $notApplicableCount }}
+                    </p>
+                    @if ($resolvedRecipients['excludedNoEmploymentType']->isNotEmpty())
+                        <p class="field-help flex items-center gap-1.5 text-status-warning">
+                            <x-icon name="alert-circle" class="h-3.5 w-3.5 shrink-0" />
+                            Sin vinculación definida, no incluido(s): {{ $resolvedRecipients['excludedNoEmploymentType']->pluck('name')->join(', ') }}.
+                        </p>
+                    @endif
+                    @if ($resolvedRecipients['included']->isNotEmpty())
+                        <ul class="mt-1 max-h-48 space-y-1 overflow-y-auto text-sm text-text-secondary">
+                            @foreach ($resolvedRecipients['included'] as $row)
+                                <li>
+                                    {{ $row['user']->name }}
+                                    <span class="text-text-secondary">
+                                        ({{ \App\Enums\EmploymentType::tryFrom($row['user']->employment_type)?->label() ?? 'Sin definir' }} —
+                                        {{ $row['is_mandatory'] ? 'Obligatorio' : 'Opcional' }})
+                                    </span>
+                                </li>
+                            @endforeach
+                        </ul>
                     @endif
                 </div>
             </div>
@@ -581,7 +631,7 @@
                                 @if ($allowed_file_types) · formatos: {{ collect($allowed_file_types)->map(fn ($e) => ".$e")->join(', ') }}@endif
                             </p>
                             <p class="text-sm text-text-secondary">
-                                Peso: {{ $weight_percentage ? $weight_percentage.'%' : 'igual que los demás obligatorios' }} · {{ $is_mandatory ? 'Obligatorio' : 'No obligatorio' }}
+                                Peso: {{ $weight_percentage ? $weight_percentage.'%' : 'igual que los demás obligatorios' }}
                                 @if ($is_intersemester) · <span class="badge bg-accent-subtle text-accent">Intersemestral</span>@endif
                             </p>
                         </div>
@@ -591,13 +641,14 @@
                     <div class="flex items-start justify-between gap-4 border-t border-border-subtle pt-4">
                         <div>
                             <h3 class="font-semibold text-text-primary">Destinatarios</h3>
-                            @if ($recipient_mode === 'all')
-                                <p class="text-sm text-text-secondary">Todos los docentes que cumplen el ámbito ({{ $candidateTeachers->count() }} actualmente).</p>
-                            @else
-                                <p class="text-sm text-text-secondary">
-                                    {{ $candidateTeachers->whereIn('id', $recipient_ids)->pluck('name')->join(', ') ?: 'Ningún docente seleccionado.' }}
-                                </p>
-                            @endif
+                            @php
+                                $previewMandatory = $resolvedRecipients['included']->where('is_mandatory', true)->count();
+                                $previewOptional = $resolvedRecipients['included']->where('is_mandatory', false)->count();
+                            @endphp
+                            <p class="text-sm text-text-secondary">
+                                {{ $resolvedRecipients['included']->count() }} docente(s): {{ $previewMandatory }} obligatorio(s), {{ $previewOptional }} opcional(es).
+                                No aplica: {{ $resolvedRecipients['excludedNotApplicable']->count() }}.
+                            </p>
                         </div>
                         <button type="button" wire:click="goToStep(5)" class="btn-text shrink-0 text-text-secondary">Editar</button>
                     </div>

@@ -27,6 +27,13 @@
             <option value="active">Activo</option>
             <option value="inactive">Inactivo</option>
         </select>
+
+        @if ($isLeaderOnly)
+            <label class="flex items-center gap-2 text-sm text-text-secondary">
+                <input type="checkbox" wire:model.live="onlyMine" class="field-checkbox">
+                Solo los míos
+            </label>
+        @endif
     </div>
 
     <div class="table-shell">
@@ -37,6 +44,7 @@
                     <th class="table-header-cell">Periodicidad</th>
                     <th class="table-header-cell">Obligatorio</th>
                     <th class="table-header-cell">Estado</th>
+                    <th class="table-header-cell">Creado por</th>
                     <th class="table-header-cell min-w-[240px] text-right">Acciones</th>
                 </tr>
             </thead>
@@ -49,6 +57,7 @@
                         <td class="table-cell">
                             <x-active-badge :active="$template->is_active" />
                         </td>
+                        <td class="table-cell text-text-secondary">{{ $template->creator?->name ?? '—' }}</td>
                         <td class="table-cell text-right">
                             <x-table-actions>
                                 @can('update', $template)
@@ -79,7 +88,7 @@
                     </tr>
                 @empty
                     <tr>
-                        <td colspan="5">
+                        <td colspan="6">
                             <x-empty-state icon="document" title="No hay plantillas registradas" description='Usa el botón "Nueva plantilla" para crear la primera.' />
                         </td>
                     </tr>

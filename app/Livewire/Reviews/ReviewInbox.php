@@ -3,6 +3,7 @@
 namespace App\Livewire\Reviews;
 
 use App\Enums\EvidenceStatus;
+use App\Enums\RoleName;
 use App\Models\AcademicPeriod;
 use App\Models\Evidence;
 use Livewire\Attributes\Layout;
@@ -26,6 +27,18 @@ class ReviewInbox extends Component
      */
     public function mount(): void
     {
+        // Prompt 5 (revisores asignados y reparto), RF2/RF18: el middleware
+        // de la ruta admite "teacher" solo porque ser revisor asignado
+        // nunca depende del rol — pero un docente sin ningún rol de
+        // revisión y sin ninguna revisión asignada no entra aquí (CA2):
+        // el acceso fino real.
+        $user = auth()->user();
+
+        if (! $user->hasAnyRole([RoleName::Administrator, RoleName::Coordination, RoleName::Leader])
+            && ! $user->isAssignedReviewerOfAnything()) {
+            abort(403);
+        }
+
         if (! request()->has('periodFilter')) {
             $this->periodFilter = AcademicPeriod::where('status', 'active')->value('id');
         }

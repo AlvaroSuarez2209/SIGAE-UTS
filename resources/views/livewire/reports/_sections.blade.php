@@ -57,7 +57,7 @@
                                     @if ($i === $statusIndex && ($status = \App\Enums\EvidenceStatus::fromLabel((string) $value)))
                                         <x-status-badge :status="$status" />
                                     @else
-                                        {{ $value }}
+                                        {{ \App\Services\Reports\ReportTheme::displayValue($section['headings'][$i] ?? '', $value) }}
                                     @endif
                                 </td>
                             @endforeach

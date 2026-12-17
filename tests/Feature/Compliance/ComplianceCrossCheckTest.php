@@ -72,9 +72,15 @@ class ComplianceCrossCheckTest extends TestCase
         $exempt = Deliverable::factory()->create(['academic_period_id' => $period->id, 'activity_id' => $activityB->id, 'is_mandatory' => true]);
         $optional = Deliverable::factory()->create(['academic_period_id' => $period->id, 'activity_id' => $activityB->id, 'is_mandatory' => false]);
 
-        foreach ([$approved, $needsAdjustment, $expired, $exempt, $optional] as $deliverable) {
-            $deliverable->recipients()->attach($teacher->id);
+        // Prompt 4 (quién entrega): la obligatoriedad real vive en el
+        // pivot deliverable_recipients (ver Deliverable::recipientIsMandatory()),
+        // no en la columna is_mandatory del entregable — hay que fijarla
+        // explícita por destinatario, igual para los 4 obligatorios y
+        // distinta para el opcional.
+        foreach ([$approved, $needsAdjustment, $expired, $exempt] as $deliverable) {
+            $deliverable->recipients()->attach($teacher->id, ['is_mandatory' => true]);
         }
+        $optional->recipients()->attach($teacher->id, ['is_mandatory' => false]);
 
         Evidence::factory()->create(['user_id' => $teacher->id, 'deliverable_id' => $approved->id, 'status' => EvidenceStatus::Approved]);
         Evidence::factory()->create(['user_id' => $teacher->id, 'deliverable_id' => $needsAdjustment->id, 'status' => EvidenceStatus::NeedsAdjustment]);

@@ -20,6 +20,7 @@ class ActivityFactory extends Factory
             'description' => null,
             'is_mandatory' => true,
             'is_active' => true,
+            'no_leader' => false,
         ];
     }
 }

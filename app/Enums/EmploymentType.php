@@ -23,6 +23,15 @@ enum EmploymentType: string
     case TiempoCompleto4M = 'tiempo_completo_4m';
     case MedioTiempo4M = 'medio_tiempo_4m';
 
+    /**
+     * Prompt 4 (quién entrega): sexto valor — a diferencia de los otros 5,
+     * su tope semanal son horas ACADÉMICAS (45 min) directas, nunca horas
+     * de 60 min convertidas (ver HourBudget::catedraLimitCentiminutes()) y
+     * admite un aviso no bloqueante antes de llegar al tope real (ver
+     * EmploymentTypeHourLimit::warning_hour_limit).
+     */
+    case Catedra = 'catedra';
+
     public function label(): string
     {
         return match ($this) {
@@ -31,6 +40,7 @@ enum EmploymentType: string
             self::MedioTiempo11M => 'Medio tiempo 11M',
             self::TiempoCompleto4M => 'Tiempo completo 4M',
             self::MedioTiempo4M => 'Medio tiempo 4M',
+            self::Catedra => 'Cátedra',
         };
     }
 
@@ -48,6 +58,7 @@ enum EmploymentType: string
             self::Planta => 'Continua durante todo el año',
             self::TiempoCompleto11M, self::MedioTiempo11M => 'De febrero a diciembre',
             self::TiempoCompleto4M, self::MedioTiempo4M => '4 meses por semestre, según fechas',
+            self::Catedra => 'Según fechas de vinculación, por periodo',
         };
     }
 
@@ -61,5 +72,30 @@ enum EmploymentType: string
     public function isFourMonth(): bool
     {
         return in_array($this, [self::TiempoCompleto4M, self::MedioTiempo4M], true);
+    }
+
+    /**
+     * Prompt 4 (quién entrega), RF1: igual que isFourMonth() pero incluye
+     * también Cátedra — mismo criterio de fechas de vinculación reales
+     * (users.employment_starts_at/ends_at obligatorias en UserForm, misma
+     * exclusión del intersemestral) que ya aplicaba a los tipos de 4 meses.
+     * Se deja isFourMonth() intacto (nombre y alcance) para no romper su
+     * semántica original; este método es el que ahora usan
+     * User::isEligibleRecipientOf()/UserForm/TeacherImportService.
+     */
+    public function isDateBound(): bool
+    {
+        return $this->isFourMonth() || $this === self::Catedra;
+    }
+
+    /**
+     * Prompt 4, RF1: solo Cátedra tiene tope semanal en horas académicas
+     * (45 min) directas — los otros 5 se guardan y convierten en horas de
+     * 60 min (ver HourBudget::weeklyLimitCentiminutes() vs.
+     * HourBudget::catedraLimitCentiminutes()).
+     */
+    public function hasAcademicHourLimit(): bool
+    {
+        return $this === self::Catedra;
     }
 }

@@ -139,7 +139,7 @@
             </div>
             @if ($this->employmentTypeRequiresDates())
                 <p class="field-help">
-                    Las fechas son obligatorias para vinculaciones de 4 meses: determinan qué entregables puede recibir este docente (ver distribución).
+                    Las fechas son obligatorias para vinculaciones de 4 meses y Cátedra: determinan qué entregables puede recibir este docente (ver distribución).
                 </p>
             @endif
         @endif

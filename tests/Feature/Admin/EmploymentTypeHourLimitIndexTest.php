@@ -46,6 +46,11 @@ class EmploymentTypeHourLimitIndexTest extends TestCase
         $this->assertSame(20, EmploymentTypeHourLimit::where('employment_type', 'medio_tiempo_11m')->value('weekly_hour_limit'));
         $this->assertSame(40, EmploymentTypeHourLimit::where('employment_type', 'tiempo_completo_4m')->value('weekly_hour_limit'));
         $this->assertSame(20, EmploymentTypeHourLimit::where('employment_type', 'medio_tiempo_4m')->value('weekly_hour_limit'));
+        // Prompt 4 (quién entrega), RF1: sexto tipo, Cátedra — tope en
+        // horas académicas directas (nunca convertidas de horas de 60 min),
+        // con un aviso previo no bloqueante.
+        $this->assertSame(20, EmploymentTypeHourLimit::where('employment_type', 'catedra')->value('weekly_hour_limit'));
+        $this->assertSame(12, EmploymentTypeHourLimit::where('employment_type', 'catedra')->value('warning_hour_limit'));
 
         $this->assertSame('Continua durante todo el año', EmploymentTypeHourLimit::where('employment_type', 'planta')->value('vigencia'));
         $this->assertSame('De febrero a diciembre', EmploymentTypeHourLimit::where('employment_type', 'tiempo_completo_11m')->value('vigencia'));
@@ -53,7 +58,7 @@ class EmploymentTypeHourLimitIndexTest extends TestCase
         $this->assertSame('4 meses por semestre, según fechas', EmploymentTypeHourLimit::where('employment_type', 'tiempo_completo_4m')->value('vigencia'));
         $this->assertSame('4 meses por semestre, según fechas', EmploymentTypeHourLimit::where('employment_type', 'medio_tiempo_4m')->value('vigencia'));
 
-        $this->assertSame(5, EmploymentTypeHourLimit::count());
+        $this->assertSame(6, EmploymentTypeHourLimit::count());
     }
 
     /**
@@ -147,7 +152,7 @@ class EmploymentTypeHourLimitIndexTest extends TestCase
             ->viewData('limits');
 
         $this->assertSame(
-            ['planta', 'tiempo_completo_11m', 'medio_tiempo_11m', 'tiempo_completo_4m', 'medio_tiempo_4m'],
+            ['planta', 'tiempo_completo_11m', 'medio_tiempo_11m', 'tiempo_completo_4m', 'medio_tiempo_4m', 'catedra'],
             $limits->pluck('employment_type')->all(),
         );
     }
@@ -160,8 +165,8 @@ class EmploymentTypeHourLimitIndexTest extends TestCase
 
         $this->actingAs($admin)
             ->get('/admin/employment-type-hour-limits')
-            ->assertSee('= 2.400 min = 53 horas académicas + 15 min', false)
-            ->assertSee('= 1.200 min = 26 horas académicas + 30 min', false);
+            ->assertSee('= 53,33 h académicas = 2.400 min = 40 h', false)
+            ->assertSee('= 26,66 h académicas = 1.200 min = 20 h', false);
 
         $this->assertSame(40, $fullTime->weekly_hour_limit);
         $this->assertSame(20, $halfTime->weekly_hour_limit);
@@ -175,7 +180,7 @@ class EmploymentTypeHourLimitIndexTest extends TestCase
         Livewire::actingAs($admin)
             ->test(EmploymentTypeHourLimitIndex::class)
             ->set("weeklyHourLimits.{$limit->id}", '20')
-            ->assertSee('= 1.200 min = 26 horas académicas + 30 min');
+            ->assertSee('= 26,66 h académicas = 1.200 min = 20 h');
     }
 
     public function test_the_equivalence_is_hidden_for_an_invalid_unsaved_value(): void

@@ -271,6 +271,29 @@ class EmploymentTypeTest extends TestCase
             ->assertHasNoErrors();
     }
 
+    /**
+     * Prompt 4 (quién entrega), RF1: Cátedra es "con fechas"
+     * (EmploymentType::isDateBound()) igual que los tipos de 4 meses —
+     * mismas fechas obligatorias en UserForm.
+     */
+    public function test_employment_dates_are_required_for_catedra(): void
+    {
+        $programUnit = ProgramUnit::factory()->create();
+        $coordination = $this->userWithRole(RoleName::Coordination, ['program_unit_id' => $programUnit->id]);
+
+        Livewire::actingAs($coordination)
+            ->test(UserForm::class)
+            ->set('name', 'Docente Cátedra Sin Fechas')
+            ->set('email', 'catedra@sigae.local')
+            ->set('password', 'Password123!')
+            ->set('selectedRoles', [RoleName::Teacher->value])
+            ->set('document_type', 'CC')
+            ->set('program_unit_id', $programUnit->id)
+            ->set('employment_type', 'catedra')
+            ->call('save')
+            ->assertHasErrors(['employment_starts_at', 'employment_ends_at']);
+    }
+
     public function test_employment_end_date_must_be_on_or_after_start_date(): void
     {
         $programUnit = ProgramUnit::factory()->create();

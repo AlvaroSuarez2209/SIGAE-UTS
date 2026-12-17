@@ -18,7 +18,9 @@
                     </p>
                 </div>
                 <div>
-                    <label class="field-label" for="limit-{{ $limit->id }}">Tope semanal (horas de 60 min)</label>
+                    <label class="field-label" for="limit-{{ $limit->id }}">
+                        Tope semanal ({{ $limit->employment_type === 'catedra' ? 'horas académicas de 45 min' : 'horas de 60 min' }})
+                    </label>
                     <input
                         type="number"
                         min="1"
@@ -31,6 +33,19 @@
                     @if ($equivalence = $this->equivalenceFor($limit->id))
                         <p class="field-help mt-1">{{ $equivalence }}</p>
                     @endif
+
+                    <label class="field-label mt-3 block" for="warning-{{ $limit->id }}">
+                        Aviso previo (opcional, nunca bloquea)
+                    </label>
+                    <input
+                        type="number"
+                        min="1"
+                        step="1"
+                        id="warning-{{ $limit->id }}"
+                        wire:model="warningHourLimits.{{ $limit->id }}"
+                        class="field-input mt-1 w-32"
+                    >
+                    @error("warningHourLimits.{$limit->id}") <p class="field-error">{{ $message }}</p> @enderror
                 </div>
                 <button
                     type="button"

@@ -31,14 +31,62 @@ class DeliverablePolicy
         return false;
     }
 
+    /**
+     * Ajuste de permisos (líder en Entregables/Plantillas, punto 2): VER
+     * sigue siendo solo de ámbito (nunca de autoría) — el líder debe
+     * seguir viendo en el listado los entregables de otros líderes,
+     * Coordinación o Administrador dentro de su propio ámbito, aunque no
+     * pueda tocarlos (ver canManageOwn()).
+     */
     public function view(User $user, Deliverable $deliverable): bool
     {
         return $this->canManage($user, $deliverable);
     }
 
+    /**
+     * A diferencia de view(), EDITAR exige además ser el autor — mismo
+     * criterio que DeliverableTemplatePolicy::update().
+     */
     public function update(User $user, Deliverable $deliverable): bool
     {
-        return $this->canManage($user, $deliverable);
+        return $this->canManageOwn($user, $deliverable);
+    }
+
+    /**
+     * Administrador/Coordinación mantienen su comportamiento actual (sin
+     * restricción); el líder solo sobre los suyos propios, y nunca si ya
+     * tienen evidencia (deliverable_reference_files/evidences son
+     * historial real — ver CatalogDeletionChecker::blockersForDeliverable()).
+     */
+    public function delete(User $user, Deliverable $deliverable): bool
+    {
+        if ($user->hasRole(RoleName::Administrator)) {
+            return true;
+        }
+
+        // Coordinación nunca pudo eliminar (sin cambios) — se comprueba
+        // antes de canManageOwn() porque esa delega en canManage(), que
+        // SÍ le concede alcance total a Coordinación (para ver/editar),
+        // cosa que aquí no aplica.
+        if ($user->hasRole(RoleName::Coordination)) {
+            return false;
+        }
+
+        return $this->canManageOwn($user, $deliverable);
+    }
+
+    /**
+     * Prompt 5 (revisores asignados y reparto), RF4/RF5/RF6: mismo ámbito
+     * que update() (RF5: nunca en transversales ni fuera de su actividad)
+     * más el candado de RF6 — una vez Coordinación/Administrador asignó o
+     * cambió el pool de este entregable, un Líder ya no puede volver a
+     * guardar aquí (CA6), aunque sí puede seguir viendo la pantalla (ver
+     * App\Livewire\Deliverables\DeliverableReviewers::mount(), que exige
+     * 'view', no esta — el candado solo bloquea la acción de guardar).
+     */
+    public function assignReviewers(User $user, Deliverable $deliverable): bool
+    {
+        return $this->canManageOwn($user, $deliverable) && ! $deliverable->reviewersLockedFor($user);
     }
 
     /**
@@ -83,5 +131,27 @@ class DeliverablePolicy
         }
 
         return LeadershipScope::canLeadActivityInPeriod($user, $deliverable->academic_period_id, $deliverable->activity_id);
+    }
+
+    /**
+     * Ajuste de permisos (líder en Entregables/Plantillas, punto 2): lo
+     * mismo que canManage(), pero además exige autoría para el líder —
+     * un entregable con created_by null (creado antes de esta columna)
+     * queda exclusivo de administrador/coordinación, igual que una
+     * plantilla sin autor (ver DeliverableTemplatePolicy::update()).
+     * Administrador/Coordinación nunca pasan por aquí: ya volvieron
+     * true en canManage().
+     */
+    private function canManageOwn(User $user, Deliverable $deliverable): bool
+    {
+        if (! $this->canManage($user, $deliverable)) {
+            return false;
+        }
+
+        if ($user->hasAnyRole([RoleName::Administrator, RoleName::Coordination])) {
+            return true;
+        }
+
+        return $deliverable->created_by === $user->id;
     }
 }

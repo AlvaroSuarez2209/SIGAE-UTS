@@ -65,7 +65,7 @@ class SyncDeliverableRecipientsTest extends TestCase
 
         $this->assertTrue($deliverable->recipients()->whereKey($assignment->user_id)->exists());
         $this->assertDatabaseHas('evidences', ['deliverable_id' => $deliverable->id, 'user_id' => $assignment->user_id]);
-        $this->assertEquals('all', $deliverable->fresh()->recipient_mode);
+        $this->assertEquals('activity_hours', $deliverable->fresh()->recipient_mode);
     }
 
     /**

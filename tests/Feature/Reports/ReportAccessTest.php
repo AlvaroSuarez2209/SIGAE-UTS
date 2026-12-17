@@ -10,6 +10,7 @@ use App\Models\Deliverable;
 use App\Models\Evidence;
 use App\Models\InstitutionSettings;
 use App\Models\Role;
+use App\Models\ProgramUnit;
 use App\Models\TeacherAssignment;
 use App\Models\User;
 use App\Services\Reports\ReportBuilder;
@@ -595,5 +596,98 @@ class ReportAccessTest extends TestCase
         $this->assertEquals(['Ana Torres', 'Zoe Ramírez'], array_column($actualRows, 0));
         $this->assertEquals($expectedRows[0], array_slice($actualRows[0], 0, 4));
         $this->assertEquals($expectedRows[1], array_slice($actualRows[1], 0, 4));
+    }
+
+    /**
+     * Prompt 1 (horas con decimales), RF9/RF10: sustituto automatizado de
+     * la prueba en pantalla pedida por el prompt (un docente medio tiempo
+     * guardando 0,66 y uno tiempo completo guardando 5,33) — no se pudo
+     * abrir un navegador real en este entorno (ver entrega final), así que
+     * esta prueba pasa por las mismas rutas HTTP y la misma vista
+     * (Distribución, informe individual en pantalla, el mismo HTML que
+     * dompdf convierte a PDF, y el Excel real) que vería Coordinación o
+     * Administración.
+     */
+    public function test_decimal_hours_show_with_a_comma_on_screen_and_pdf_and_as_a_real_number_in_excel(): void
+    {
+        $admin = $this->userWithRole(RoleName::Administrator);
+        $period = AcademicPeriod::factory()->create();
+        $activity = Activity::factory()->create();
+        $programUnit = ProgramUnit::factory()->create();
+
+        $halfTimeTeacher = $this->userWithRole(RoleName::Teacher);
+        $halfTimeTeacher->update(['employment_type' => 'medio_tiempo_11m']);
+        $fullTimeTeacher = $this->userWithRole(RoleName::Teacher);
+        $fullTimeTeacher->update(['employment_type' => 'tiempo_completo_11m']);
+
+        TeacherAssignment::factory()->create([
+            'user_id' => $halfTimeTeacher->id,
+            'academic_period_id' => $period->id,
+            'activity_id' => $activity->id,
+            'program_unit_id' => $programUnit->id,
+            'assigned_hours' => '0.66',
+        ]);
+        TeacherAssignment::factory()->create([
+            'user_id' => $fullTimeTeacher->id,
+            'academic_period_id' => $period->id,
+            'activity_id' => $activity->id,
+            'program_unit_id' => $programUnit->id,
+            'assigned_hours' => '5.33',
+        ]);
+
+        // Distribución: coma, sin ceros sobrantes (RF8).
+        $this->actingAs($admin)
+            ->get("/distribution?periodFilter={$period->id}")
+            ->assertSee('0,66')
+            ->assertSee('5,33');
+
+        // Informe individual en pantalla (misma vista que Coordinación/Administración).
+        $this->actingAs($admin)
+            ->get(route('reports.teacher', ['teacher' => $halfTimeTeacher->id, 'period' => $period->id]))
+            ->assertSee('0,66');
+        $this->actingAs($admin)
+            ->get(route('reports.teacher', ['teacher' => $fullTimeTeacher->id, 'period' => $period->id]))
+            ->assertSee('5,33');
+
+        // PDF: se renderiza el mismo HTML que dompdf convierte a PDF.
+        $this->assertStringContainsString(
+            '0,66',
+            view('reports.pdf.report', ReportBuilder::teacher($halfTimeTeacher, $period))->render()
+        );
+        $this->assertStringContainsString(
+            '5,33',
+            view('reports.pdf.report', ReportBuilder::teacher($fullTimeTeacher, $period))->render()
+        );
+
+        // Excel: celda numérica real (con punto), no texto (RF9).
+        $response = $this->actingAs($admin)
+            ->get("/reports/teacher/excel?teacher={$halfTimeTeacher->id}&period={$period->id}");
+        $response->assertOk();
+
+        $tempPath = tempnam(sys_get_temp_dir(), 'sigae-excel-test').'.xlsx';
+        file_put_contents($tempPath, $response->streamedContent());
+
+        $sheet = IOFactory::load($tempPath)->getActiveSheet();
+        $rows = $sheet->toArray(null, true, true, true);
+        $headerRow = null;
+        foreach ($rows as $rowIndex => $row) {
+            if (in_array('Horas asignadas', $row, true)) {
+                $headerRow = $rowIndex;
+                break;
+            }
+        }
+        $this->assertNotNull($headerRow, 'La hoja no tiene la columna "Horas asignadas".');
+
+        $column = array_search('Horas asignadas', $rows[$headerRow], true);
+        $cell = $sheet->getCell($column.($headerRow + 1));
+
+        unlink($tempPath);
+
+        $this->assertSame(0.66, $cell->getValue());
+        $this->assertSame(
+            \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_NUMERIC,
+            $cell->getDataType(),
+            'La celda de horas asignadas debe quedar como número en Excel, no como texto.'
+        );
     }
 }

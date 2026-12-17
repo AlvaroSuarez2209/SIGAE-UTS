@@ -2,14 +2,20 @@
 
 namespace App\Livewire\Deliverables;
 
+use App\Enums\DeliverableEmploymentRuleType;
+use App\Enums\EmploymentType;
 use App\Enums\EvidenceType;
 use App\Enums\PeriodicityType;
+use App\Enums\RoleName;
 use App\Livewire\Concerns\HasReferenceFileUploads;
+use App\Models\Activity;
 use App\Models\Deliverable;
 use App\Models\DeliverableReferenceFile;
 use App\Models\DeliverableTemplate;
+use App\Models\User;
 use App\Rules\CaseAccentInsensitiveUnique;
 use App\Rules\HttpUrl;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Support\Facades\Gate;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Url;
@@ -55,7 +61,14 @@ class TemplateForm extends Component
      */
     public string $reference_url = '';
 
-    public bool $is_mandatory = true;
+    /**
+     * Prompt 4 (quién entrega), RF8: misma matriz que DeliverableForm —
+     * reemplaza el único is_mandatory, se copia al entregable al elegir
+     * esta plantilla (ver DeliverableForm::updatedTemplateId()).
+     *
+     * @var array<string, string>
+     */
+    public array $employmentRules = [];
 
     /**
      * Segunda revisión de la directora, punto 5 (fase B): mismo patrón que
@@ -79,6 +92,22 @@ class TemplateForm extends Component
 
     public bool $is_active = true;
 
+    /**
+     * Prompt 5 (revisores asignados y reparto), RF9: solo una propuesta —
+     * se copia al pool del entregable nuevo al elegir esta plantilla (ver
+     * DeliverableForm::updatedTemplateId()), nunca al reparto por
+     * destinatario (una plantilla no tiene destinatarios reales).
+     *
+     * @var array<int>
+     */
+    public array $reviewerUserIds = [];
+
+    public string $reviewerSharingMode = 'shared';
+
+    public string $reviewerSearch = '';
+
+    public ?int $activityFilter = null;
+
     public function mount(?DeliverableTemplate $deliverableTemplate = null): void
     {
         $this->template = $deliverableTemplate?->exists ? $deliverableTemplate : null;
@@ -91,7 +120,9 @@ class TemplateForm extends Component
             $this->instructions = (string) $this->template->instructions;
             $this->completion_criteria = (string) $this->template->completion_criteria;
             $this->reference_url = (string) $this->template->reference_url;
-            $this->is_mandatory = $this->template->is_mandatory;
+            $this->employmentRules = collect(EmploymentType::cases())
+                ->mapWithKeys(fn (EmploymentType $c) => [$c->value => $this->template->ruleFor($c)->value])
+                ->all();
             $this->is_intersemester = $this->template->is_intersemester;
             $this->periodicity_type = $this->template->periodicity_type->value;
             $this->allowed_evidence_types = $this->template->allowed_evidence_types;
@@ -100,8 +131,13 @@ class TemplateForm extends Component
             $this->max_file_size_mb = $this->template->max_file_size_mb;
             $this->weight_percentage = $this->template->weight_percentage;
             $this->is_active = $this->template->is_active;
+            $this->reviewerUserIds = $this->template->reviewers()->pluck('users.id')->all();
+            $this->reviewerSharingMode = $this->template->reviewer_sharing_mode ?? 'shared';
         } else {
             $this->periodicity_type = PeriodicityType::Single->value;
+            $this->employmentRules = collect(EmploymentType::cases())
+                ->mapWithKeys(fn (EmploymentType $c) => [$c->value => DeliverableEmploymentRuleType::Mandatory->value])
+                ->all();
         }
     }
 
@@ -110,13 +146,47 @@ class TemplateForm extends Component
         return $this->template;
     }
 
+    public function addReviewerProposal(int $userId): void
+    {
+        if (! in_array($userId, $this->reviewerUserIds, true)) {
+            $this->reviewerUserIds[] = $userId;
+        }
+    }
+
+    public function removeReviewerProposal(int $userId): void
+    {
+        $this->reviewerUserIds = array_values(array_diff($this->reviewerUserIds, [$userId]));
+    }
+
+    private function reviewerCandidateTeachers(): EloquentCollection
+    {
+        return User::query()
+            ->where('is_active', true)
+            ->whereHas('roles', fn ($q) => $q->where('name', RoleName::Teacher->value))
+            ->whereNotIn('id', $this->reviewerUserIds)
+            ->when($this->reviewerSearch !== '', fn ($q) => $q->whereAccentInsensitive('name', $this->reviewerSearch))
+            ->when($this->activityFilter, fn ($q) => $q->whereHas(
+                'teacherAssignments',
+                fn ($q2) => $q2->where('activity_id', $this->activityFilter)
+            ))
+            ->orderByAccentInsensitive('name')
+            ->limit(25)
+            ->get();
+    }
+
     /**
      * Sobre un archivo YA guardado (edición) — actúa de inmediato
      * (is_active = false + auditoría), mismo criterio que
-     * DeliverableForm::removeReferenceFile().
+     * DeliverableForm::removeReferenceFile(): $referenceFile llega
+     * resuelto directo desde el id que mande la petición (wire:click,
+     * manipulable), así que hay que volver a autorizar 'update' aquí Y
+     * comprobar que el archivo de verdad es de esta plantilla.
      */
     public function removeReferenceFile(DeliverableReferenceFile $referenceFile): void
     {
+        Gate::authorize('update', $this->template);
+        abort_if($referenceFile->deliverable_template_id !== $this->template->id, 403);
+
         $this->template->removeReferenceFile($referenceFile, auth()->user());
     }
 
@@ -128,7 +198,6 @@ class TemplateForm extends Component
             'instructions' => ['nullable', 'string', 'max:5000'],
             'completion_criteria' => ['nullable', 'string', 'max:2000'],
             'reference_url' => ['nullable', 'string', 'max:2048', new HttpUrl],
-            'is_mandatory' => ['boolean'],
             'is_intersemester' => ['boolean'],
             'periodicity_type' => ['required', 'in:'.implode(',', array_column(PeriodicityType::cases(), 'value'))],
             'allowed_evidence_types' => ['required', 'array', 'min:1'],
@@ -157,6 +226,14 @@ class TemplateForm extends Component
             $this->template = DeliverableTemplate::create($data);
         }
 
+        $this->template->syncEmploymentRules(
+            collect(EmploymentType::cases())->mapWithKeys(
+                fn (EmploymentType $c) => [$c->value => DeliverableEmploymentRuleType::from($this->employmentRules[$c->value] ?? 'mandatory')]
+            )->all()
+        );
+
+        $this->template->syncReviewers($this->reviewerUserIds, $this->reviewerSharingMode);
+
         foreach ($this->newReferenceFiles as $file) {
             $this->template->attachReferenceFile($file, auth()->user());
         }
@@ -174,7 +251,12 @@ class TemplateForm extends Component
             'periodicityOptions' => PeriodicityType::cases(),
             'evidenceTypeOptions' => EvidenceType::cases(),
             'fileTypeOptions' => ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'jpg', 'png', 'zip'],
+            'employmentTypeOptions' => EmploymentType::cases(),
+            'employmentRuleOptions' => DeliverableEmploymentRuleType::cases(),
             'referenceFiles' => $this->template?->activeReferenceFiles()->get() ?? collect(),
+            'reviewerPoolUsers' => User::whereIn('id', $this->reviewerUserIds)->get()->sortByAccentInsensitive('name')->values(),
+            'reviewerCandidateTeachers' => $this->reviewerCandidateTeachers(),
+            'activities' => Activity::where('is_active', true)->orderByAccentInsensitive('name')->get(),
         ])->title($this->template ? 'Editar plantilla' : 'Nueva plantilla');
     }
 }

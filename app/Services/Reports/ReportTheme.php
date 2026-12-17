@@ -135,6 +135,25 @@ class ReportTheme
     }
 
     /**
+     * Prompt 1 (horas con decimales), RF8/RF9: ReportBuilder entrega
+     * "Horas asignadas" con PUNTO decimal (p. ej. "5.33") a propósito —
+     * así PhpSpreadsheet detecta la celda como número real en el Excel
+     * (ver Cell\DefaultValueBinder::dataTypeForValue(), que reconoce
+     * "5.33" como numérico pero no "5,33"). En pantalla y PDF, en cambio,
+     * se muestra con COMA (estilo español) — esta función hace ese cambio
+     * solo para esa columna, solo al renderizar, nunca dentro de
+     * ReportBuilder ni de la fila que también usa el Excel.
+     */
+    public static function displayValue(string $heading, mixed $value): mixed
+    {
+        if ($heading === 'Horas asignadas' && is_string($value)) {
+            return str_replace('.', ',', $value);
+        }
+
+        return $value;
+    }
+
+    /**
      * Isotipo pequeño ya usado en el sidebar — null si todavía no se ha
      * colocado (entornos nuevos sin el logo real), para que la plantilla
      * PDF no rompa por un <img> con ruta inexistente. El logo configurado

@@ -33,7 +33,7 @@ class MyDeliverables extends Component
     public function render()
     {
         $evidences = auth()->user()->evidences()
-            ->with(['deliverable.activity.component', 'deliverable.crossCuttingCommitment', 'deliverable.academicPeriod'])
+            ->with(['deliverable.activity.component', 'deliverable.crossCuttingCommitment', 'deliverable.academicPeriod', 'deliverable.recipients'])
             ->when($this->periodFilter, fn ($query) => $query
                 ->whereHas('deliverable', fn ($q) => $q->where('academic_period_id', $this->periodFilter))
             )

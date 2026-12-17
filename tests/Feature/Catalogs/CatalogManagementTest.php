@@ -855,6 +855,37 @@ class CatalogManagementTest extends TestCase
             ->assertSee('Actividad desactivada.');
     }
 
+    /**
+     * Prompt 2 (líderes por actividad y orden de revisión), RF10: "Sin
+     * líder: revisa la coordinación" es una opción de la actividad, se
+     * guarda y se precarga al editar — tanto al crear en lote como al
+     * editar una sola.
+     */
+    public function test_rf10_no_leader_option_is_saved_on_create_and_preloaded_on_edit(): void
+    {
+        $admin = $this->userWithRole(RoleName::Administrator);
+        $component = Component::factory()->create();
+
+        Livewire::actingAs($admin)->test(ActivityIndex::class)
+            ->set('names', ['PAD'])
+            ->set('component_id', $component->id)
+            ->set('no_leader', true)
+            ->call('save')
+            ->assertSee('1 actividad creada.');
+
+        $pad = Activity::where('name', 'PAD')->firstOrFail();
+        $this->assertTrue($pad->no_leader);
+
+        Livewire::actingAs($admin)->test(ActivityIndex::class)
+            ->call('openEdit', $pad)
+            ->assertSet('no_leader', true)
+            ->set('no_leader', false)
+            ->call('save')
+            ->assertHasNoErrors();
+
+        $this->assertFalse($pad->fresh()->no_leader);
+    }
+
     public function test_creating_updating_and_toggling_a_program_unit_shows_a_success_message(): void
     {
         $admin = $this->userWithRole(RoleName::Administrator);

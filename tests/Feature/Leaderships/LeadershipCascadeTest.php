@@ -242,6 +242,11 @@ class LeadershipCascadeTest extends TestCase
      * con el mismo estilo de Líder/Periodo/Programa — y se quita el
      * título "Actividad (opcional...)" duplicado y el texto "Acota
      * primero por componente...".
+     *
+     * Prompt 2 (líderes por actividad y orden de revisión), RF2: al
+     * crear, el selector de una sola actividad se reemplaza por uno de
+     * varias ("Actividades"); el selector de una sola actividad sigue
+     * existiendo tal cual, pero solo al editar.
      */
     public function test_the_cascade_no_longer_shows_the_duplicated_title_or_the_old_header_text(): void
     {
@@ -252,10 +257,27 @@ class LeadershipCascadeTest extends TestCase
             ->html();
 
         $this->assertStringNotContainsString('Acota primero por componente', $html);
-        $this->assertSame(1, substr_count($html, 'Actividad <span'));
+        $this->assertSame(0, substr_count($html, 'Actividad <span'));
+        $this->assertStringContainsString('Actividades</label>', $html);
 
         $this->assertStringContainsString('Componente <span class="font-normal text-text-secondary">(opcional — solo sirve para filtrar las actividades)</span>', $html);
         $this->assertStringContainsString('Subcomponente <span class="font-normal text-text-secondary">(opcional — solo sirve para filtrar las actividades)</span>', $html);
-        $this->assertStringContainsString('Actividad <span class="font-normal text-text-secondary">(opcional — deja en blanco para liderar todo el programa)</span>', $html);
+    }
+
+    public function test_editing_still_shows_the_single_activity_selector(): void
+    {
+        $admin = $this->admin();
+        $component = Component::factory()->create();
+        $subcomponent = Subcomponent::factory()->create(['component_id' => $component->id]);
+        $activity = Activity::factory()->create(['component_id' => $component->id, 'subcomponent_id' => $subcomponent->id]);
+        $leadership = Leadership::factory()->create(['activity_id' => $activity->id]);
+
+        $html = Livewire::actingAs($admin)
+            ->test(LeadershipForm::class, ['leadership' => $leadership])
+            ->html();
+
+        $this->assertStringNotContainsString('Acota primero por componente', $html);
+        $this->assertSame(1, substr_count($html, 'Actividad <span'));
+        $this->assertStringContainsString('Actividad <span class="font-normal text-text-secondary">(deja en blanco para liderar todo el programa)</span>', $html);
     }
 }

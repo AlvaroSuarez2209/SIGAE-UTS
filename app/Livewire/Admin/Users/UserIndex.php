@@ -55,7 +55,13 @@ class UserIndex extends Component
             return;
         }
 
+        $wasActive = $user->is_active;
+
         $user->update(['is_active' => ! $user->is_active]);
+
+        if ($wasActive) {
+            $user->notifyAssignersOfReviewerDeactivation();
+        }
     }
 
     /**

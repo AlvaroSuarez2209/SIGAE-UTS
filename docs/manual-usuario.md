@@ -120,12 +120,19 @@ limitación: siempre puede elegir cualquier programa.
   registro a la vez, con su campo de nombre y (en Actividades) de
   descripción de siempre.
 - **Distribución**: registrar qué actividad tiene asignada cada docente
-  en cada periodo, con sus horas en **horas académicas de 45 minutos**
-  (no determinan la cantidad de entregables, pero sí se validan contra
-  el tope semanal del tipo de vinculación del docente, ver abajo). Al
-  final de la distribución semanal de un docente en un periodo se puede
-  fijar, una sola vez, una fracción adicional de 0,33 (15 min) o 0,66
-  (30 min) sobre su total — una vez fijada no se puede cambiar. Si el
+  en cada periodo, con sus horas en **horas académicas de 45 minutos**,
+  con hasta 2 decimales (con coma o con punto, p. ej. 5,33 u 8,5) —
+  también admite asignaciones menores a 1 hora (no determinan la
+  cantidad de entregables, pero sí se validan contra el tope semanal del
+  tipo de vinculación del docente, sumando todas sus asignaciones del
+  periodo en todos los programas, ver abajo). El formulario muestra el
+  total semanal, el tope, las horas disponibles y el acumulado del
+  semestre (el total semanal × 17 semanas) mientras se escribe. Al final
+  de la distribución semanal de un docente en un periodo se puede fijar
+  una fracción adicional de 0,33 (15 min) o 0,66 (30 min) sobre su
+  total — a diferencia de antes, se puede editar o dejar en "Sin
+  fracción" cuantas veces haga falta mientras el periodo no esté
+  cerrado, siempre pidiendo confirmación antes de guardar. Si el
   docente no tiene tipo de vinculación definido, la pantalla avisa que
   el tope no se está validando, pero nunca bloquea el guardado. Si es un
   docente de 4 meses, la pantalla también avisa (sin bloquear) que solo
@@ -300,16 +307,30 @@ completo, para un periodo dado).
     Coordinación/Administrador, igual que elegir destinatarios
     "Todos" fuera de su ámbito o seleccionar uno ajeno a él (se
     rechaza al guardar, aunque la petición venga manipulada).
+  - **Autoría**: tanto en entregables como en plantillas, solo puede
+    **editar, eliminar, publicar/despublicar, gestionar destinatarios
+    y gestionar archivos de referencia** de los que **él mismo creó**
+    (columna `created_by`). Los entregables/plantillas de otro líder,
+    de Coordinación o de Administrador, dentro de su mismo ámbito, los
+    **ve en el listado** (con quién los creó, columna "Creado por"),
+    pero solo con el icono "Ver" — sin edición, eliminación ni
+    gestión de destinatarios. Un filtro "Solo los míos" permite
+    acotar cualquiera de las 2 pantallas a solo lo propio. Un
+    entregable o plantilla ya existente antes de este cambio (sin
+    autor registrado) queda exclusivo de Coordinación/Administrador,
+    aunque caiga dentro de su ámbito.
   - **Plantillas**: puede **ver todas** (son contenido genérico, no
-    ligado a programa ni actividad), pero solo **editar las que él
-    mismo creó**. Una plantilla ya existente antes de este cambio
-    queda exclusiva de Coordinación/Administrador.
-  - **Eliminar** sigue siendo exclusivo de Administrador — el líder
-    nunca ve ese botón, ni en entregables (que no lo tienen para
-    ningún rol) ni en plantillas.
+    ligado a programa ni actividad), pero solo **editar/eliminar las
+    que él mismo creó**.
+  - **Eliminar**: ya no es exclusivo de Administrador — el líder
+    también puede eliminar sus propios entregables y plantillas,
+    sujeto a las mismas restricciones de dependencias que ya existen
+    (ej. no se puede eliminar un entregable que ya tiene evidencia).
+    Coordinación sigue sin poder eliminar ninguno de los 2.
   - Sin ningún liderazgo vigente, ambas pantallas muestran un aviso
     ("No tienes un liderazgo vigente; contacta al administrador") y no
-    permiten crear nada.
+    permiten crear nada — y, desde este cambio, tampoco editar ni
+    eliminar lo que ya había creado mientras lo tuvo.
 
 ## Docente
 

@@ -18,6 +18,7 @@ use App\Notifications\Evidence\EvidenceReturnConfirmedNotification;
 use App\Notifications\Evidence\EvidenceStatusNotification;
 use App\Notifications\Evidence\EvidenceSubmissionConfirmedNotification;
 use App\Services\Mail\QueueFlusher;
+use App\Services\Reviews\ReviewerResolver;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -67,6 +68,17 @@ class Evidence extends Model
     public function versions(): HasMany
     {
         return $this->hasMany(EvidenceVersion::class)->orderBy('version_number');
+    }
+
+    /**
+     * Prompt 4 (quién entrega), RF9/RF11: si el destinatario de ESTA
+     * evidencia la tiene como obligatoria u opcional — delega en
+     * Deliverable::recipientIsMandatory() (mismo criterio/caché de
+     * relación cargada) para no duplicar la consulta.
+     */
+    public function isMandatoryForRecipient(): bool
+    {
+        return $this->deliverable->recipientIsMandatory($this->user_id);
     }
 
     /**
@@ -135,6 +147,11 @@ class Evidence extends Model
         $version = $this->currentVersion;
         $version->update(['submitted_at' => now()]);
         $this->update(['status' => EvidenceStatus::Submitted]);
+
+        // RF6/CA8: si el docente entrega mientras tiene una solicitud de
+        // exención Pendiente, esta se retira sola — ya no tiene sentido
+        // seguir pidiendo que lo eximan de algo que acaba de cumplir.
+        ExemptionRequest::pendingFor($this)?->withdraw();
 
         // Punto 9 de la revisión de la directora: la bitácora registra que
         // se incluyó un comentario (sí/no), nunca su texto — EvidenceVersion
@@ -284,27 +301,69 @@ class Evidence extends Model
     /**
      * Deshace una exención — nunca se edita el estado directamente, solo a
      * través de esta acción explícita, para que quede su propio rastro de
-     * auditoría. La evidencia vuelve a "pendiente": si la fecha límite ya
-     * pasó, el próximo `evidences:mark-overdue` la marcará vencida de
-     * nuevo, que es el comportamiento correcto. `exemption_reason` se
-     * limpia (ya no aplica a una evidencia que no está exenta), pero se
-     * captura antes de limpiarla para dejarla en la propia fila de
-     * auditoría y en el aviso a los líderes — "qué fue lo que se
-     * revirtió" es información real, no solo "se revirtió algo".
+     * auditoría. RF19: la evidencia vuelve al estado que corresponda según
+     * su fecha límite (Pendiente o Vencida, ver dueDateStatus()) — no
+     * siempre Pendiente: si la fecha límite ya pasó, el próximo
+     * `evidences:mark-overdue` la habría marcado Vencida de todos modos, así
+     * que revertir aquí mismo evita una ventana de un día mostrando un
+     * estado incorrecto. `exemption_reason` se limpia (ya no aplica a una
+     * evidencia que no está exenta), pero se captura antes de limpiarla
+     * para dejarla en la propia fila de auditoría y en el aviso a los
+     * líderes — "qué fue lo que se revirtió" es información real, no solo
+     * "se revirtió algo". `$reason` (RF19, obligatorio para Coordinación)
+     * es el motivo de REVERTIR, distinto del `previous_reason` (por qué
+     * había quedado exenta) — ambos quedan en la bitácora.
      */
-    public function removeExemption(): void
+    public function removeExemption(string $reason): void
     {
         $previousReason = $this->exemption_reason;
+        $resultingStatus = $this->dueDateStatus();
 
-        $this->update(['status' => EvidenceStatus::Pending, 'exemption_reason' => null]);
+        $this->update(['status' => $resultingStatus, 'exemption_reason' => null]);
 
         AuditLog::record('evidence_exemption_removed', $this, array_filter([
+            'reason' => $reason,
             'previous_reason' => $previousReason,
         ]));
 
-        $this->notifyLeadersOfExemptionChange(new EvidenceExemptionRemovedForLeaderNotification($this, $previousReason));
+        $this->notifyLeadersOfExemptionChange(new EvidenceExemptionRemovedForLeaderNotification($this, $previousReason, $resultingStatus));
 
         QueueFlusher::deferFlush();
+    }
+
+    /**
+     * RF18/RF19: el estado "real" que le correspondería a esta evidencia
+     * ahora mismo, solo por fecha límite — mismo criterio exacto que ya usa
+     * a diario el comando `evidences:mark-overdue`
+     * (App\Console\Commands\MarkOverdueEvidences), aplicado aquí de forma
+     * síncrona en vez de esperar a la próxima corrida.
+     */
+    private function dueDateStatus(): EvidenceStatus
+    {
+        return $this->deliverable->due_at->isPast() ? EvidenceStatus::Expired : EvidenceStatus::Pending;
+    }
+
+    /**
+     * RF18: al rechazar una solicitud de exención, "la evidencia sigue
+     * como estaba; si la fecha límite ya pasó, queda Vencido" — nunca se
+     * marcó Exenta por una simple solicitud (ver ExemptionDeciderResolver/
+     * ExemptionRequest::approve()), así que a diferencia de
+     * removeExemption() aquí no hay nada que "deshacer": el estado actual
+     * (Pendiente o Borrador) ya es el real, y solo se mueve a Vencida si la
+     * fecha límite pasó MIENTRAS la solicitud estuvo pendiente — nunca al
+     * revés (nunca de Borrador a Pendiente solo porque no venció). Mismo
+     * criterio exacto que MarkOverdueEvidences, incluyendo que Devuelta
+     * (NeedsAdjustment) nunca vence automáticamente por ningún camino.
+     */
+    public function reevaluateAfterExemptionRejected(): void
+    {
+        if (! in_array($this->status, [EvidenceStatus::Pending, EvidenceStatus::Draft], true)) {
+            return;
+        }
+
+        if ($this->deliverable->due_at->isPast()) {
+            $this->update(['status' => EvidenceStatus::Expired]);
+        }
     }
 
     /**
@@ -363,107 +422,48 @@ class Evidence extends Model
         if ($user->hasRole(RoleName::Leader)) {
             $assignment = $this->matchingTeacherAssignment();
 
-            return $assignment && $user->canLeadAssignment($assignment);
+            if ($assignment && $user->canLeadAssignment($assignment)) {
+                return true;
+            }
         }
 
-        return false;
+        // Prompt 5 (revisores asignados y reparto), RF1/RF2/RF17/RF18: un
+        // revisor asignado sin ningún otro rol solo puede ver lo que de
+        // verdad le toca revisar — isReviewableBy() ya resuelve
+        // exactamente eso (incluye al líder/coordinación/administrador
+        // también, pero esos ya salieron true arriba si aplica, así que
+        // aquí solo aporta algo nuevo para un docente sin ningún rol de
+        // los de arriba). CA2: otra evidencia de la misma persona, en otro
+        // entregable donde este usuario no es el revisor asignado, sigue
+        // devolviendo false.
+        return $this->isReviewableBy($user);
     }
 
     /**
-     * El líder vigente de la actividad es siempre el revisor primario
-     * (RS-005, RF-027, RF-056 a RF-059 del documento de alcance). Dos
-     * excepciones, ambas de respaldo — compartidas por Administrador y
-     * Coordinación desde el punto 1 de la revisión de perfil Coordinación
-     * (antes solo Administrador; ver manual-tecnico.md para la
-     * reinterpretación de esos tres requisitos):
-     *
-     * - Compromisos transversales: no tienen actividad, así que
-     *   estructuralmente nunca pueden tener un líder que los cubra
-     *   (matchingTeacherAssignment() siempre null para ellos).
-     * - Actividad sin ningún líder vigente en este momento (nadie fue
-     *   asignado, o su liderazgo ya terminó): sin este respaldo, esas
-     *   evidencias quedarían permanentemente sin nadie que las apruebe o
-     *   devuelva.
-     *
-     * En ambos casos, si en algún momento un líder vigente llega a cubrir
-     * ese ámbito, vuelve a ser el único revisor — este respaldo nunca
-     * compite con un líder vigente, solo cubre su ausencia (mientras
-     * exista uno, Coordinación/Administrador reciben 403 igual que hoy).
+     * Delegado por completo a App\Services\Reviews\ReviewerResolver
+     * (prompt 2, RF8) — único lugar donde vive el orden de revisión de 5
+     * niveles (actividad > subcomponente > componente > programa >
+     * coordinación, con Administrador como último respaldo). Se
+     * mantiene aquí solo porque EvidencePolicy::review() necesita un
+     * método de instancia para autorizar un Gate.
      */
     public function isReviewableBy(User $user): bool
     {
-        // Nadie revisa su propia evidencia, incluso si también tiene rol de
-        // líder, Administrador o Coordinación (conflicto de interés).
-        if ($user->id === $this->user_id) {
-            return false;
-        }
-
-        if ($this->deliverable->isCrossCutting()) {
-            return $user->hasAnyRole([RoleName::Administrator, RoleName::Coordination]);
-        }
-
-        $assignment = $this->matchingTeacherAssignment();
-
-        if ($user->hasRole(RoleName::Leader) && $assignment && $user->canLeadAssignment($assignment)) {
-            return true;
-        }
-
-        return $user->hasAnyRole([RoleName::Administrator, RoleName::Coordination])
-            && ! self::hasAnyLeaderCoveringAssignment($assignment);
+        return ReviewerResolver::canReview($user, $this);
     }
 
     /**
-     * Mismo criterio de vigencia que User::canLeadAssignment(), pero sin
-     * acotar a un usuario: ¿existe AL MENOS UN líder vigente para este
-     * ámbito, sea quien sea? Si no hay ninguna asignación que mirar
-     * (actividad fuera de cualquier distribución docente — no debería
-     * pasar en la práctica, pero no hay líder posible sin ella), se trata
-     * igual que "sin líder vigente".
-     */
-    private static function hasAnyLeaderCoveringAssignment(?TeacherAssignment $assignment): bool
-    {
-        if (! $assignment) {
-            return false;
-        }
-
-        return Leadership::where('academic_period_id', $assignment->academic_period_id)
-            ->where('program_unit_id', $assignment->program_unit_id)
-            ->where(fn ($q) => $q->whereNull('activity_id')->orWhere('activity_id', $assignment->activity_id))
-            ->where('starts_at', '<=', now())
-            ->where(fn ($q) => $q->whereNull('ends_at')->orWhere('ends_at', '>=', now()))
-            ->exists();
-    }
-
-    /**
-     * A quién avisar por correo cuando esta evidencia se envía: los
-     * líderes vigentes del ámbito (actividad + programa + periodo) de
-     * esta evidencia, igual criterio de vigencia que
-     * User::canLeadAssignment(). Si el entregable es transversal (no
-     * tiene actividad, luego nunca tiene líder por diseño) o si nadie
-     * cubre ese ámbito en este momento, cae a Coordinación — para que
-     * ninguna evidencia enviada se quede sin que nadie se entere.
+     * A quién avisar por correo cuando esta evidencia se envía (o cuando
+     * se exime/revierte una exención, ver notifyLeadersOfExemptionChange())
+     * — los mismos usuarios que de verdad la revisarían ahora mismo, según
+     * App\Services\Reviews\ReviewerResolver::reviewersFor(). Así que si
+     * nadie cubre su ámbito, cae a Coordinación (o Administrador, RF14),
+     * para que ninguna evidencia enviada se quede sin que nadie se
+     * entere.
      */
     public function reviewerRecipients(): Collection
     {
-        $assignment = $this->matchingTeacherAssignment();
-
-        $leaders = $assignment
-            ? User::whereHas('leaderships', fn ($query) => $query
-                ->where('academic_period_id', $assignment->academic_period_id)
-                ->where('program_unit_id', $assignment->program_unit_id)
-                ->where(fn ($q) => $q->whereNull('activity_id')->orWhere('activity_id', $assignment->activity_id))
-                ->where('starts_at', '<=', now())
-                ->where(fn ($q) => $q->whereNull('ends_at')->orWhere('ends_at', '>=', now())))
-                ->get()
-            : collect();
-
-        $recipients = $leaders->isEmpty() ? self::coordinationUsers() : $leaders;
-
-        // Defensivo: si la misma persona es a la vez el docente dueño de
-        // la evidencia y líder/coordinación de su propio ámbito, no debe
-        // notificarse a sí misma como revisora (mismo principio de
-        // isReviewableBy(): nadie revisa su propia evidencia).
-        return $recipients->reject(fn (User $user) => $user->id === $this->user_id)->values();
+        return ReviewerResolver::reviewersFor($this);
     }
 
     public static function coordinationUsers(): Collection
@@ -474,30 +474,36 @@ class Evidence extends Model
     }
 
     /**
-     * Versión "muchas evidencias a la vez" de isReviewableBy() — misma
-     * regla de negocio, expresada como JOIN en vez de traer todas las
-     * evidencias a PHP y llamar isReviewableBy() evidencia por evidencia
-     * (eso disparaba matchingTeacherAssignment() + canLeadAssignment(),
-     * 2 consultas nuevas por fila). isReviewableBy() sigue existiendo tal
-     * cual para el chequeo de una sola evidencia (EvidencePolicy::review()),
-     * donde no tiene sentido montar un JOIN para una fila.
+     * Versión "muchas evidencias a la vez" de isReviewableBy()/
+     * ReviewerResolver::reviewersFor() — misma regla de negocio
+     * (cascada de 4 niveles de liderazgo + respaldo de Coordinación/
+     * Administrador, prompt 2 RF8), expresada como JOIN en vez de traer
+     * todas las evidencias a PHP y resolverlas una por una (eso dispararía
+     * varias consultas nuevas por fila). isReviewableBy() sigue existiendo
+     * tal cual para el chequeo de una sola evidencia (EvidencePolicy::
+     * review()), donde no tiene sentido montar este JOIN para una fila.
+     * Si la regla de ReviewerResolver cambia, hay que actualizar también
+     * esta consulta — no hay forma de compartir el mismo código entre una
+     * decisión por fila y un JOIN masivo.
      *
-     * Los LEFT JOIN (no INNER) son necesarios porque hay tres caminos
-     * independientes para que una fila cuente como revisable — liderazgo
-     * vigente de $user (empareja por user_id + activity_id +
-     * academic_period_id vía teacher_assignments, luego liderazgo vigente
-     * en leaderships: mismo período + programa, actividad-o-null, dentro
-     * de starts_at/ends_at), ser Administrador o Coordinación sobre un
-     * compromiso transversal, o ser Administrador o Coordinación sobre
-     * una actividad sin NINGÚN líder vigente (el segundo join a
-     * "leaderships", sin acotar a $user->id, detecta si existe al menos
-     * uno) — y los tres deben poder ser ciertos a la vez para alguien con
-     * varios roles (si fueran INNER JOIN, una fila que no matchea el
-     * primer camino se descartaría antes de llegar al WHERE, sin darle
-     * chance a los otros). Si esta regla cambia, hay que actualizar
-     * también isReviewableBy().
+     * Por cada uno de los 4 niveles (actividad, subcomponente, componente,
+     * programa) se hace un LEFT JOIN "my_*" (liderazgo vigente de $user en
+     * ese nivel) y uno "any_*" (liderazgo vigente de cualquiera en ese
+     * nivel, para saber si ese nivel está cubierto y así poder descartar
+     * los niveles más amplios — RF8 se detiene en el primero no vacío).
+     * Los LEFT JOIN (no INNER) son necesarios porque hay varios caminos
+     * independientes para que una fila cuente como revisable, y deben
+     * poder ser ciertos a la vez para alguien con varios roles.
      *
-     * $onlyViaLeaderRole: true excluye los dos caminos de respaldo (aunque
+     * RF10 (Activity::no_leader) y los compromisos transversales saltan
+     * directo al respaldo, ignorando a propósito cualquier liderazgo de
+     * "todo el programa" que exista (CA4). RF14 (administrador solo si el
+     * único coordinador es el autor) se resuelve con los IDs de
+     * coordinadores activos, ya conocidos antes de construir la consulta
+     * (tabla minúscula, nunca más de un puñado de filas) — evita tener
+     * que contar coordinadores por cada fila de evidencia.
+     *
+     * $onlyViaLeaderRole: true excluye los caminos de respaldo (aunque
      * $user sea Administrador o Coordinación) — para cuando interesa
      * específicamente lo que depende del rol Líder de $user, no todo lo
      * que podría revisar por cualquier otro motivo. Dashboard::leaderPanel()
@@ -510,60 +516,204 @@ class Evidence extends Model
     public function scopeReviewableBy(Builder $query, User $user, bool $onlyViaLeaderRole = false): Builder
     {
         $viaLeader = $user->hasRole(RoleName::Leader);
-        $viaBackup = ! $onlyViaLeaderRole && $user->hasAnyRole([RoleName::Administrator, RoleName::Coordination]);
+        $viaCoordination = ! $onlyViaLeaderRole && $user->hasRole(RoleName::Coordination);
+        $viaAdministrator = ! $onlyViaLeaderRole && $user->hasRole(RoleName::Administrator);
+        // Prompt 5 (revisores asignados y reparto), RF2/RF17: ser revisor
+        // asignado no depende de ningún rol — hasta un Administrador que
+        // además sea revisor asignado de algo fuera de su respaldo normal
+        // debe verlo aquí. $onlyViaLeaderRole (RF2: revisar no da el rol
+        // Líder) sigue excluyendo este camino, igual que ya excluye
+        // Coordinación/Administrador arriba — es "solo lo que depende del
+        // rol Líder de $user", y un revisor asignado no depende de ningún
+        // rol.
+        $viaAssignedReviewer = ! $onlyViaLeaderRole;
 
-        if (! $viaLeader && ! $viaBackup) {
+        if (! $viaLeader && ! $viaCoordination && ! $viaAdministrator && ! $viaAssignedReviewer) {
             return $query->whereRaw('1 = 0');
         }
 
-        return $query
+        $coordinatorIds = self::coordinationUsers()->pluck('id')->all();
+
+        $query = $query
             ->leftJoin('deliverables', 'deliverables.id', '=', 'evidences.deliverable_id')
+            ->leftJoin('activities', 'activities.id', '=', 'deliverables.activity_id')
             ->leftJoin('teacher_assignments', function ($join) {
                 $join->on('teacher_assignments.user_id', '=', 'evidences.user_id')
                     ->on('teacher_assignments.activity_id', '=', 'deliverables.activity_id')
                     ->on('teacher_assignments.academic_period_id', '=', 'deliverables.academic_period_id');
             })
-            ->leftJoin('leaderships', function ($join) use ($user) {
-                $join->on('leaderships.academic_period_id', '=', 'teacher_assignments.academic_period_id')
-                    ->on('leaderships.program_unit_id', '=', 'teacher_assignments.program_unit_id')
-                    ->where(function ($q) {
-                        $q->whereNull('leaderships.activity_id')
-                            ->orWhereColumn('leaderships.activity_id', 'teacher_assignments.activity_id');
-                    })
-                    ->where('leaderships.user_id', $user->id)
-                    ->where('leaderships.starts_at', '<=', now())
-                    ->where(function ($q) {
-                        $q->whereNull('leaderships.ends_at')->orWhere('leaderships.ends_at', '>=', now());
+            // Prompt 5: el revisor puntual de ESTE destinatario en modo
+            // Repartido — solo existe esta fila si el destinatario ya
+            // tiene una evidencia (siempre cierto aquí, "evidences" es la
+            // tabla base) y de verdad es destinatario del entregable.
+            ->leftJoin('deliverable_recipients as my_recipient_row', function ($join) {
+                $join->on('my_recipient_row.deliverable_id', '=', 'deliverables.id')
+                    ->on('my_recipient_row.user_id', '=', 'evidences.user_id');
+            });
+
+        foreach (['activity', 'subcomponent', 'component', 'program'] as $level) {
+            $query = $this->joinLeadershipLevel($query, $level, 'my_'.$level, $user->id);
+            $query = $this->joinLeadershipLevel($query, $level, 'any_'.$level, null);
+        }
+
+        return $query
+            ->where(function ($outer) use ($viaLeader, $viaCoordination, $viaAdministrator, $viaAssignedReviewer, $coordinatorIds, $user) {
+                // Prompt 5, RF14/RF16: nivel 0 — si $user es el revisor
+                // asignado (todo el pool en Compartido, o el reviewer_id
+                // puntual en Repartido), nada más importa. Nunca depende
+                // de ser autor/no-autor porque reviewersFor() ya excluye
+                // al autor del pool antes de guardarlo (RF12): un revisor
+                // nunca puede serlo de sí mismo, así que esta condición no
+                // necesita excluirlo aparte (el where('user_id', '!=')
+                // final de abajo lo cubre igual que a los demás niveles).
+                if ($viaAssignedReviewer) {
+                    $outer->orWhere(function ($q) use ($user) {
+                        $q->where(function ($shared) use ($user) {
+                            $shared->where('deliverables.reviewer_sharing_mode', 'shared')
+                                ->whereExists(function ($sub) use ($user) {
+                                    $sub->selectRaw('1')
+                                        ->from('deliverable_reviewers')
+                                        ->whereColumn('deliverable_reviewers.deliverable_id', 'deliverables.id')
+                                        ->where('deliverable_reviewers.user_id', $user->id);
+                                });
+                        })->orWhere(function ($split) use ($user) {
+                            $split->where('deliverables.reviewer_sharing_mode', 'split')
+                                ->where('my_recipient_row.reviewer_id', $user->id);
+                        });
                     });
-            })
-            ->leftJoin('leaderships as any_leaderships', function ($join) {
-                $join->on('any_leaderships.academic_period_id', '=', 'teacher_assignments.academic_period_id')
-                    ->on('any_leaderships.program_unit_id', '=', 'teacher_assignments.program_unit_id')
-                    ->where(function ($q) {
-                        $q->whereNull('any_leaderships.activity_id')
-                            ->orWhereColumn('any_leaderships.activity_id', 'teacher_assignments.activity_id');
-                    })
-                    ->where('any_leaderships.starts_at', '<=', now())
-                    ->where(function ($q) {
-                        $q->whereNull('any_leaderships.ends_at')->orWhere('any_leaderships.ends_at', '>=', now());
-                    });
-            })
-            ->where(function ($query) use ($viaLeader, $viaBackup) {
-                if ($viaLeader) {
-                    $query->orWhereNotNull('leaderships.id');
                 }
 
-                if ($viaBackup) {
-                    $query->orWhereNull('deliverables.activity_id');
+                if ($viaLeader) {
+                    $outer->orWhere(function ($q) {
+                        // RF10/CA4: una actividad "Sin líder" nunca llega a
+                        // través de ningún liderazgo, ni siquiera uno de
+                        // todo el programa.
+                        $q->where(fn ($q2) => $q2->whereNull('activities.no_leader')->orWhere('activities.no_leader', false));
 
-                    $query->orWhere(function ($q) {
-                        $q->whereNotNull('deliverables.activity_id')
-                            ->whereNull('any_leaderships.id');
+                        $q->where(function ($levels) {
+                            $levels->whereNotNull('my_activity.id')
+                                ->orWhere(fn ($q2) => $q2->whereNull('any_activity.id')->whereNotNull('my_subcomponent.id'))
+                                ->orWhere(fn ($q2) => $q2->whereNull('any_activity.id')->whereNull('any_subcomponent.id')->whereNotNull('my_component.id'))
+                                ->orWhere(fn ($q2) => $q2->whereNull('any_activity.id')->whereNull('any_subcomponent.id')->whereNull('any_component.id')->whereNotNull('my_program.id'));
+                        });
+
+                        // Prompt 5, RF14: un revisor asignado (nivel 0)
+                        // eclipsa al líder, exista o no — nunca aparece
+                        // esta fila como revisable por él mientras haya
+                        // alguien asignado.
+                        $q->whereNot(fn ($not) => $this->applyHasAssignedReviewerCondition($not));
+                    });
+                }
+
+                // Respaldo de Coordinación: siempre que el ámbito caiga
+                // en backup (transversal, "Sin líder", o nadie lo cubre).
+                if ($viaCoordination) {
+                    $outer->orWhere(function ($q) {
+                        $this->applyBackupScopeCondition($q);
+                        $q->whereNot(fn ($not) => $this->applyHasAssignedReviewerCondition($not));
+                    });
+                }
+
+                // Respaldo de Administrador (RF14): lo mismo, pero solo
+                // para las evidencias cuyo autor es, quitándolo a él, el
+                // único coordinador activo que quedaría (o no hay ninguno).
+                if ($viaAdministrator && (empty($coordinatorIds) || count($coordinatorIds) === 1)) {
+                    $outer->orWhere(function ($q) use ($coordinatorIds) {
+                        $this->applyBackupScopeCondition($q);
+                        $q->whereNot(fn ($not) => $this->applyHasAssignedReviewerCondition($not));
+
+                        if (! empty($coordinatorIds)) {
+                            $q->whereIn('evidences.user_id', $coordinatorIds);
+                        }
                     });
                 }
             })
             ->where('evidences.user_id', '!=', $user->id)
             ->select('evidences.*')
             ->distinct();
+    }
+
+    /**
+     * La condición "este ámbito cae en el respaldo de Coordinación/
+     * Administrador" (transversal, "Sin líder", o ningún nivel cubierto
+     * por nadie más que el propio autor) — compartida por los dos
+     * caminos de scopeReviewableBy() para no repetirla dos veces.
+     */
+    private function applyBackupScopeCondition(Builder $query): Builder
+    {
+        return $query->whereNull('deliverables.activity_id')
+            ->orWhere('activities.no_leader', true)
+            ->orWhere(function ($nobody) {
+                $nobody->whereNull('any_activity.id')
+                    ->whereNull('any_subcomponent.id')
+                    ->whereNull('any_component.id')
+                    ->whereNull('any_program.id');
+            });
+    }
+
+    /**
+     * Prompt 5 (revisores asignados y reparto), RF14/RF16: "¿esta fila
+     * tiene AL MENOS UN revisor asignado, sea quien sea?" — versión en
+     * SQL de assignedReviewersFor() no vacío, usada para apagar (whereNot)
+     * los otros niveles de scopeReviewableBy() cuando el nivel 0 ya
+     * resuelve la fila. En Compartido exige que el pool no esté vacío
+     * (EXISTS); en Repartido, que el destinatario tenga un reviewer_id
+     * puntual (ver el LEFT JOIN "my_recipient_row" en scopeReviewableBy()).
+     */
+    private function applyHasAssignedReviewerCondition(Builder $query): Builder
+    {
+        return $query->where(function ($shared) {
+            $shared->where('deliverables.reviewer_sharing_mode', 'shared')
+                ->whereExists(function ($sub) {
+                    $sub->selectRaw('1')
+                        ->from('deliverable_reviewers')
+                        ->whereColumn('deliverable_reviewers.deliverable_id', 'deliverables.id');
+                });
+        })->orWhere(function ($split) {
+            $split->where('deliverables.reviewer_sharing_mode', 'split')
+                ->whereNotNull('my_recipient_row.reviewer_id');
+        });
+    }
+
+    /**
+     * Un LEFT JOIN de "leaderships" para un nivel de RF8 ($level: activity/
+     * subcomponent/component/program), bajo el alias $alias — con
+     * $userId se acota a los liderazgos de ese usuario (los joins "my_*");
+     * con $userId null, a los de cualquiera (los joins "any_*", usados
+     * para saber si ese nivel está cubierto por alguien).
+     */
+    private function joinLeadershipLevel(Builder $query, string $level, string $alias, ?int $userId): Builder
+    {
+        return $query->leftJoin("leaderships as {$alias}", function ($join) use ($level, $alias, $userId) {
+            $join->on("{$alias}.academic_period_id", '=', 'teacher_assignments.academic_period_id')
+                ->on("{$alias}.program_unit_id", '=', 'teacher_assignments.program_unit_id');
+
+            match ($level) {
+                'activity' => $join->whereColumn("{$alias}.activity_id", 'teacher_assignments.activity_id'),
+                'subcomponent' => $join->whereNull("{$alias}.activity_id")
+                    ->whereColumn("{$alias}.subcomponent_id", 'activities.subcomponent_id')
+                    ->whereNotNull('activities.subcomponent_id'),
+                'component' => $join->whereNull("{$alias}.activity_id")
+                    ->whereNull("{$alias}.subcomponent_id")
+                    ->whereColumn("{$alias}.component_id", 'activities.component_id'),
+                'program' => $join->whereNull("{$alias}.activity_id")
+                    ->whereNull("{$alias}.subcomponent_id")
+                    ->whereNull("{$alias}.component_id"),
+            };
+
+            if ($userId !== null) {
+                $join->where("{$alias}.user_id", $userId);
+            } else {
+                // RF9: un liderazgo del propio autor nunca cuenta como
+                // "este nivel está cubierto" — si no, un docente que
+                // lidera su propia actividad (CA2) bloquearía el paso al
+                // siguiente nivel aunque, por ser el autor, él mismo no
+                // pueda revisarla.
+                $join->whereColumn("{$alias}.user_id", '!=', 'evidences.user_id');
+            }
+
+            $join->where("{$alias}.starts_at", '<=', now())
+                ->where(fn ($q) => $q->whereNull("{$alias}.ends_at")->orWhere("{$alias}.ends_at", '>=', now()));
+        });
     }
 }
